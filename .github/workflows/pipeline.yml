@@ -3,6 +3,7 @@ name: Phishio CI/CD Pipeline Local
 on:
   push:
     branches: ["main"]
+  workflow_dispatch:
 
 jobs:
   # -------------------------------------------------------------
@@ -19,13 +20,14 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: "requirements.runtime.txt"
 
       - name: Instalar Dependências e Testar
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
-          pip install pytest httpx pytest-cov pytest-asyncio
-          python -m nltk.downloader stopwords punkt
+          pip install -r requirements.runtime.txt pytest httpx pytest-cov pytest-asyncio
+          python -m nltk.downloader -q stopwords punkt punkt_tab
           PYTHONPATH=.:./runtime pytest tests/ -v
 
   # -------------------------------------------------------------
@@ -44,7 +46,10 @@ jobs:
           git fetch origin main
           git checkout main
           git reset --hard origin/main
-          echo "Recriando contêineres de Produção com Docker Compose..."
-          docker compose -f docker-compose.prod.yml down
-          docker compose -f docker-compose.prod.yml up -d --build
+          test -f .env.prod || { echo "[ERRO] .env.prod não encontrado em ~/projetos/phishio"; exit 1; }
+          echo "Construindo imagem atualizada da API de Produção..."
+          docker compose -f docker-compose.prod.yml build api-prod
+          echo "Atualizando contêineres de Produção com Docker Compose..."
+          docker compose -f docker-compose.prod.yml up -d --remove-orphans
+          docker image prune -f
           echo "Produção atualizada com sucesso na porta 8000!"
