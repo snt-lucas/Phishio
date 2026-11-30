@@ -1,32 +1,74 @@
 # Python / Environments / Cache
 venv/
+.venv/
+ENV/
+env/
 __pycache__/
-*.pyc
+*.py[cod]
+*.so
+.Python
+build/
+dist/
+*.egg-info/
 
-# Logs & System Files
-*.log
-.DS_Store
-
-# Git
-.git/
-
-# Testing
+# Testing / Coverage
 .pytest_cache/
+.coverage
+.coverage.*
+*.cover
+htmlcov/
 pytest.ini
 tests/
 
-# Unnecessary Project Directories for Runtime
+# Git / CI / Runners
+.git/
+.gitignore
+.gitattributes
+.github/
+actions-runner/
+_diag/
+
+# IDEs / OS / Logs / Temp
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log
+*.swp
+*.swo
+*~
+*.tmp
+*.bak
+*.lnk
+*.zip
+
+# Secrets & Environment Files (injetados via env_file no Docker Compose)
+.env
+.env.*
+secrets/
+secrets
+runtime/secrets
+*.pem
+*.key
+
+# Data & Volumes (montados em runtime via volumes no Docker Compose)
+data/
+data-dev/
+data-prod/
+
+# Unnecessary Project Directories & Files for Runtime
 maintenance/
 docs/
+Documentação/
 extension/
 infra/
-
-# Local Scripts
+imagens-comportamentos/
 setup.bash
 setup.bat
-
-# Unnecessary Data & Artifacts
-data/*.csv
-data/execution_log/
-data/vocabulario.json
-data/idf.json
+setup_pessoal.bat
+deploy_phishio.sh
+docker-compose*.yml
+README.md
+LICENSE
+requirements.txt
+runtime/ingest_firestore.py

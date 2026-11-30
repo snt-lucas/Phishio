@@ -1,0 +1,11 @@
+# Dependências estritamente necessárias para a API FastAPI em runtime (Docker)
+fastapi
+uvicorn
+pydantic
+motor>=3.3.0
+pymongo>=4.6.0
+beautifulsoup4
+nltk
+ijson
+geoip2
+tzdata
