@@ -11,6 +11,8 @@ services:
       - "8000:8000"
     volumes:
       - ./data/prod:/app/data
+    depends_on:
+      - mongo-prod
     command: uvicorn runtime.main:app --host 0.0.0.0 --port 8000
 
   mongo-prod:
