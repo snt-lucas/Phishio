@@ -41,7 +41,9 @@ jobs:
         run: |
           echo "Atualizando código na pasta oficial do projeto..."
           cd ~/projetos/phishio
-          git pull origin main
+          git fetch origin main
+          git checkout main
+          git reset --hard origin/main
           echo "Recriando contêineres de Produção com Docker Compose..."
           docker compose -f docker-compose.prod.yml down
           docker compose -f docker-compose.prod.yml up -d --build
