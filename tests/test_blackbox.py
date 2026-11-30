@@ -1,4 +1,4 @@
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 from fastapi.testclient import TestClient
 from runtime.main import app
 
@@ -37,13 +37,14 @@ def test_cache_persistence_performance():
     assert res2.status_code == 200
 
 
-def test_false_positive_google(mock_firestore):
-    mock_doc = MagicMock()
-    mock_doc.exists = True
-    mock_doc.to_dict.return_value = {
-        "status": "safe", "verificado_sistema": True, "consensus_score": 0}
-    mock_firestore.collection.return_value.document.return_value.get = AsyncMock(
-        return_value=mock_doc)
+def test_false_positive_google(mock_mongo):
+    mock_mongo.find_one = AsyncMock(
+        return_value={
+            "status": "safe",
+            "verificado_sistema": True,
+            "consensus_score": 0,
+        }
+    )
 
     payload = {"url": "https://www.google.com",
                "dom": "<html><body>Pesquisa Google, Estou com sorte</body></html>"}
