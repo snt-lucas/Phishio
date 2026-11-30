@@ -1,65 +1,125 @@
-#!/bin/bash
-# Script de inicialização e configuração do ambiente Phishio para Linux.
+#!/usr/bin/env bash
+# Script de inicializacao e configuracao do ambiente Phishio para Linux/WSL.
+set -euo pipefail
 
-echo "----------------------------------------------------------"
-echo "PHISHIO - AMBIENTE DE PRODUCAO/MANUTENCAO"
-echo "----------------------------------------------------------"
+cd "$(dirname "${BASH_SOURCE[0]}")"
 
-echo "[1/6] Preparando Ambiente Virtual (venv)..."
-if [ ! -d "venv" ]; then
-    python3 -m venv venv
-    echo "[OK] Ambiente virtual 'venv' criado."
-else
-    echo "[INFO] Ambiente virtual 'venv' ja existe."
-fi
+VENV_DIR=".venv"
+INSTALL_MODE="runtime"
 
-echo -e "\n[2/6] Ativando ambiente virtual..."
-source ./venv/bin/activate
+for arg in "$@"; do
+    case "$arg" in
+        --full)
+            INSTALL_MODE="full"
+            ;;
+        -h|--help)
+            echo "Uso: ./setup.bash [--full]"
+            echo "  (padrao) Instala dependencias de runtime (requirements.runtime.txt) + testes."
+            echo "  --full   Instala todas as dependencias de requirements.txt (manutencao, graficos, Locust)."
+            exit 0
+            ;;
+        *)
+            echo "[AVISO] Argumento desconhecido ignorado: $arg"
+            ;;
+    esac
+done
 
-echo -e "\n[3/6] Atualizando o PIP..."
-pip install --upgrade pip
+echo "=========================================================="
+echo " PHISHIO - CONFIGURACAO DO AMBIENTE LOCAL (LINUX / WSL)"
+echo " Modo de dependencias: $INSTALL_MODE (use --full para completo)"
+echo "=========================================================="
 
-echo -e "\n[4/6] Instalando dependências do projeto..."
-if [ -f "requirements.txt" ]; then
-    pip install --upgrade -r requirements.txt
-else
-    echo -e "[ERRO] requirements.txt não encontrado. Abortando para evitar ambiente inconsistente."
+echo -e "\n[1/6] Preparando Ambiente Virtual ($VENV_DIR)..."
+if ! command -v python3 >/dev/null 2>&1; then
+    echo "[ERRO CRITICO] python3 nao encontrado. Instale com: sudo apt update && sudo apt install -y python3 python3-venv"
     exit 1
 fi
 
-echo -e "\n[5/6] Baixando dados linguísticos do NLTK..."
-python3 -m nltk.downloader -q stopwords punkt
-echo "[OK] Dados linguísticos verificados."
-
-echo -e "\n[6/6] Verificando integridade dos dados (Camada Warm)..."
-INDICE_FONTE="maintenance/data-raw/indice_invertido.json"
-POSTINGS_BIN="data/postings.bin"
-MIGRATION_SCRIPT="maintenance/scripts/database/MigrarIndice.py"
-
-if [ ! -f "$INDICE_FONTE" ]; then
-    echo "[INFO] Indice fonte (4.6GB) nao detectado localmente. Pulando migracao."
-elif [ -f "$POSTINGS_BIN" ]; then
-    echo "[INFO] Artefato binario ja existe em data/. Pronto para uso."
-elif [ ! -f "$MIGRATION_SCRIPT" ]; then
-    echo "[ERRO] Script de migracao nao encontrado em maintenance/."
+if [ ! -f "$VENV_DIR/bin/activate" ]; then
+    if ! python3 -m venv "$VENV_DIR"; then
+        echo "[ERRO CRITICO] Falha ao criar '$VENV_DIR'. No Ubuntu/WSL, instale: sudo apt install -y python3-venv"
+        exit 1
+    fi
+    echo "[OK] Ambiente virtual '$VENV_DIR' criado com sucesso."
 else
-    echo "[ALERTA] Indice binario faltando. Iniciando conversao..."
-    python3 "$MIGRATION_SCRIPT"
+    echo "[INFO] Ambiente virtual '$VENV_DIR' ja existe. Pulando criacao."
 fi
 
+echo -e "\n[2/6] Ativando ambiente virtual..."
+# shellcheck disable=SC1091
+source "$VENV_DIR/bin/activate"
+
+echo -e "\n[3/6] Atualizando o PIP..."
+python -m pip install --upgrade pip
+
+echo -e "\n[4/6] Instalando dependencias do projeto ($INSTALL_MODE)..."
+if [ "$INSTALL_MODE" = "full" ]; then
+    if [ ! -f "requirements.txt" ]; then
+        echo "[ERRO] requirements.txt nao encontrado na raiz do projeto."
+        exit 1
+    fi
+    echo "[INFO] Instalando pacotes completos via requirements.txt..."
+    pip install -r requirements.txt
+else
+    if [ ! -f "requirements.runtime.txt" ]; then
+        echo "[ERRO] requirements.runtime.txt nao encontrado na raiz do projeto."
+        exit 1
+    fi
+    echo "[INFO] Instalando dependencias de runtime e testes..."
+    pip install -r requirements.runtime.txt pytest httpx pytest-cov pytest-asyncio
+fi
+
+echo -e "\n[5/6] Baixando dados linguisticos do NLTK..."
+if python -m nltk.downloader -q stopwords punkt punkt_tab; then
+    echo "[OK] Dados linguisticos verificados/baixados."
+else
+    echo "[AVISO] Nao foi possivel baixar todos os recursos do NLTK agora."
+fi
+
+echo -e "\n[6/6] Verificando artefatos de dados e arquivos de ambiente..."
+INDICE_FONTE="maintenance/data-raw/indice_invertido.json"
+POSTINGS_DEV="data/dev/postings.bin"
+POSTINGS_PROD="data/prod/postings.bin"
+POSTINGS_ROOT="data/postings.bin"
+MIGRATION_SCRIPT="maintenance/scripts/database/MigrarIndice.py"
+
+if [ -f "$POSTINGS_DEV" ] || [ -f "$POSTINGS_PROD" ] || [ -f "$POSTINGS_ROOT" ]; then
+    echo "[OK] Artefatos binarios de busca detectados em data/."
+elif [ -f "$INDICE_FONTE" ]; then
+    if [ -f "$MIGRATION_SCRIPT" ]; then
+        echo "[INFO] Indice fonte encontrado. Iniciando conversao para formato binario..."
+        python "$MIGRATION_SCRIPT"
+    else
+        echo "[AVISO] Script de migracao '$MIGRATION_SCRIPT' nao encontrado."
+    fi
+else
+    echo "[AVISO] Artefatos binarios nao encontrados em data/dev/, data/prod/ ou data/."
+    echo "        Para testes unitarios/CI, o conftest.py gera dados sinteticos automaticamente."
+fi
+
+for env_file in .env.dev .env.prod; do
+    if [ -f "$env_file" ]; then
+        echo "[OK] Arquivo '$env_file' detectado."
+    else
+        echo "[AVISO] Arquivo '$env_file' nao encontrado (ignorado pelo Git; crie/copie antes de subir o Docker)."
+    fi
+done
+
 echo -e "\n=========================================================="
-echo "        AMBIENTE CONFIGURADO COM SUCESSO (LINUX/VM)       "
+echo " AMBIENTE CONFIGURADO COM SUCESSO (LINUX / WSL)"
 echo "=========================================================="
-echo -e "\n[BACKEND - COMO INICIAR]"
-echo "  1. Ative o venv:     source venv/bin/activate"
-echo "  2. Acesse a pasta:   cd runtime"
-echo "  3. Inicie a API:     python3 -m uvicorn main:app --host 0.0.0.0 --port 8000"
-echo -e "\n  * Dica de Produção: Para manter a API rodando em background:"
-echo "    nohup python3 -m uvicorn main:app --host 0.0.0.0 --port 8000 > api.log 2>&1 &"
-echo -e "\n[FRONTEND - COMO INSTALAR A EXTENSÃO]"
+echo -e "\n[ATIVAR AMBIENTE VIRTUAL]"
+echo "  source .venv/bin/activate"
+echo -e "\n[BACKEND - RECOMENDADO (DOCKER + MONGODB)]"
+echo "  Dev:   docker compose -f docker-compose.dev.yml up -d --build"
+echo "  Prod:  docker compose -f docker-compose.prod.yml up -d --build"
+echo -e "\n[BACKEND - EXECUCAO LOCAL DIRETA]"
+echo "  python -m uvicorn runtime.main:app --host 0.0.0.0 --port 8001 --reload"
+echo -e "\n[FRONTEND - EXTENSAO DO CHROME]"
 echo "  1. Acesse chrome://extensions/ no Google Chrome"
 echo "  2. Ative o 'Modo do desenvolvedor'"
-echo "  3. Clique em 'Carregar sem compactação' e selecione a pasta 'extension'"
+echo "  3. Clique em 'Carregar sem compactacao' e selecione a pasta 'extension'"
 echo -e "\n[TESTES]"
-echo "  - Testes Automatizados: pytest (na raiz com venv ativado)"
-echo -e "=========================================================="
+echo "  Suite completa: pytest tests/ -v"
+echo "  Stress Test (requer --full): python tests/start_stress_test.py"
+echo "=========================================================="
