@@ -304,7 +304,7 @@ function createPopupDom() {
   return { document, ids, docListeners, root };
 }
 
-test("manifest.json e scripts da extensão: integridade estrutural e zero referências legadas", () => {
+test("manifest.json e scripts da extensão: integridade estrutural e zero referências legadas", async () => {
   const manifest = JSON.parse(readExt("manifest.json"));
   assert.equal(manifest.manifest_version, 3);
   assert.equal(manifest.action.default_popup, "popup.html");
@@ -322,12 +322,20 @@ test("manifest.json e scripts da extensão: integridade estrutural e zero refer�
   const cfgCtx = vm.createContext({ chrome: createChromeMock().chrome });
   vm.runInContext(readExt("config.js"), cfgCtx);
   assert.equal(Object.isFrozen(cfgCtx.PhishioConfig), true);
-  assert.equal(cfgCtx.PhishioConfig.DEFAULT_API_ENDPOINT, "http://localhost:8000");
+  assert.ok(cfgCtx.PhishioConfig.DEFAULT_API_ENDPOINT.startsWith("https://"));
+  assert.equal(
+    cfgCtx.PhishioConfig.DEFAULT_API_ENDPOINT,
+    "https://desktop-3g6tb06.tail6d66e2.ts.net/",
+  );
+  assert.equal(
+    await cfgCtx.PhishioConfig.getApiEndpoint(),
+    "https://desktop-3g6tb06.tail6d66e2.ts.net",
+  );
 
   for (const jsFile of ["background.js", "content.js", "popup.js", "welcome.js"]) {
     const src = readExt(jsFile);
     assert.equal(/firebase|firestore|duckdns/i.test(src), false, `${jsFile} ainda contém referência legada`);
-    assert.equal(/DEFAULT_API_ENDPOINT|http:\/\/localhost/i.test(src), false, `${jsFile} duplica endpoint fora de config.js`);
+    assert.equal(/DEFAULT_API_ENDPOINT|http:\/\/localhost|tail6d66e2\.ts\.net/i.test(src), false, `${jsFile} duplica endpoint fora de config.js`);
   }
 
   for (const uiFile of ["content.js", "popup.js", "welcome.js"]) {
@@ -614,7 +622,7 @@ test("background.js: action registerConsent (API Gateway) parametrizado", async 
         _url: url,
         _opts: opts,
       }),
-      expectedUrl: "http://localhost:8000/registrar_consentimento",
+      expectedUrl: "https://desktop-3g6tb06.tail6d66e2.ts.net/registrar_consentimento",
       expectedSuccess: true,
     },
     {
@@ -628,7 +636,7 @@ test("background.js: action registerConsent (API Gateway) parametrizado", async 
       name: "erro HTTP 503 retorna success=false e status",
       storage: {},
       fetchImpl: async () => ({ ok: false, status: 503 }),
-      expectedUrl: "http://localhost:8000/registrar_consentimento",
+      expectedUrl: "https://desktop-3g6tb06.tail6d66e2.ts.net/registrar_consentimento",
       expectedSuccess: false,
       expectedStatus: 503,
     },
@@ -638,7 +646,7 @@ test("background.js: action registerConsent (API Gateway) parametrizado", async 
       fetchImpl: async () => {
         throw new Error("Network down");
       },
-      expectedUrl: "http://localhost:8000/registrar_consentimento",
+      expectedUrl: "https://desktop-3g6tb06.tail6d66e2.ts.net/registrar_consentimento",
       expectedSuccess: false,
       expectedError: "Network down",
     },

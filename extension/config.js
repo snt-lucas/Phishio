@@ -3,8 +3,15 @@
  * Carregado pelo Service Worker via importScripts("config.js").
  */
 const PhishioConfig = Object.freeze({
-  // Em ambiente local de desenvolvimento (Docker), sobrescreva via chrome.storage.local ("apiEndpoint") para "http://localhost:8001".
-  DEFAULT_API_ENDPOINT: "http://localhost:8000",
+  /**
+   * Endpoint padrão da API de produção.
+   * O servidor local (localhost:8000) é exposto através de proxy reverso HTTPS
+   * (https://desktop-3g6tb06.tail6d66e2.ts.net/) para garantir validação TLS/HTTPS
+   * nas requisições da extensão.
+   * Para ambiente local de desenvolvimento (Docker), sobrescreva via
+   * chrome.storage.local ("apiEndpoint") para "http://localhost:8001".
+   */
+  DEFAULT_API_ENDPOINT: "https://desktop-3g6tb06.tail6d66e2.ts.net/",
   TERMS_VERSION: "v1.0",
   REQUEST_TIMEOUT_MS: 15000,
 
