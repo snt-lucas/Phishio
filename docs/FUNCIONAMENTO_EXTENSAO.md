@@ -36,6 +36,17 @@ A regra de ouro para manter conflito zero é simples: **o Tailscale Funnel perte
 
 ### Passo a passo operacional para quem mantém o servidor
 
+#### Atalho diário ao ligar o Windows (um único comando no WSL)
+
+Em vez de acordar Docker, Compose, Tailscale Funnel e runner manualmente toda manhã, execute [`scripts/start_wsl_services.sh`](../scripts/start_wsl_services.sh) dentro do WSL:
+
+```bash
+chmod +x scripts/start_wsl_services.sh
+./scripts/start_wsl_services.sh
+```
+
+Opções úteis: `--status` (apenas checa se tudo está de pé), `--with-dev` (sobe também a porta `8001`) e `--build` (reconstrói a imagem da API antes de subir).
+
 1. **Fixar o Tailscale Funnel na porta de produção (`8000`):**
    ```bash
    tailscale funnel --bg 8000

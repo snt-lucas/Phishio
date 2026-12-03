@@ -157,6 +157,8 @@ Caso precise configurar o servidor em uma nova máquina Linux ou reinstalar o WS
      sudo ./svc.sh start
      sudo ./svc.sh status   # deve exibir active (running)
      ```
+5. **Inicialização rápida pós-boot no WSL:**
+   - Sempre que reiniciar o Windows, rode [`scripts/start_wsl_services.sh`](../scripts/start_wsl_services.sh) (`chmod +x scripts/start_wsl_services.sh && ./scripts/start_wsl_services.sh`) para validar `.env.prod`/`data/prod/`, iniciar Docker + contêineres de produção com healthcheck, garantir o Tailscale Funnel na porta `8000` e subir o Self-Hosted Runner (`--status` apenas diagnostica sem alterar nada; `--with-dev` sobe também o ambiente `dev`).
 
 ---
 
@@ -164,7 +166,8 @@ Caso precise configurar o servidor em uma nova máquina Linux ou reinstalar o WS
 
 | Sintoma no Pipeline / Servidor | Causa Provável | Como Resolver |
 | :--- | :--- | :--- |
-| Job `deploy-producao-local` fica em *Queued* indefinidamente | Serviço do runner parado ou WSL desligado | No WSL: `cd ~/actions-runner && sudo ./svc.sh status` e `sudo ./svc.sh start`. |
+| Serviços fora do ar após reiniciar o Windows | WSL/Docker/Funnel/Runner ainda não foram iniciados na sessão atual | No WSL: executar `./scripts/start_wsl_services.sh` (ou `./scripts/start_wsl_services.sh --status` para diagnóstico rápido). |
+| Job `deploy-producao-local` fica em *Queued* indefinidamente | Serviço do runner parado ou WSL desligado | No WSL: `./scripts/start_wsl_services.sh` ou `cd ~/actions-runner && sudo ./svc.sh status && sudo ./svc.sh start`. |
 | `permission denied while trying to connect to docker.sock` | Usuário do serviço `systemd` não está ativo no grupo `docker` | Rodar `sudo usermod -aG docker <SEU_USUARIO>`, reiniciar o WSL (`wsl --shutdown`) e reiniciar o serviço do runner. |
 | `[ERRO] .env.prod não encontrado` ou variável obrigatória ausente | Faltam as GitHub Secrets ou o `.env.prod` no servidor | Cadastrar `MONGO_URI`, `PHISHIO_API_KEY` e `LGPD_IP_SALT` nas GitHub Secrets ou preencher `.env.prod` a partir de `.env.example`. |
 | Timeout no healthcheck (`http://localhost:8000/`) | Falta algum artefato em `data/prod/` impedindo `SearchEngine()` de iniciar, ou porta `8000` ocupada | Verificar os últimos 50 logs impressos pelo próprio pipeline ou rodar `docker logs phishio-api-prod` no servidor. |
