@@ -6,19 +6,20 @@ Este documento explica como funciona a automação de testes, entrega contínua 
 
 ## 1. Visão Geral do Fluxo Automatizado
 
-O repositório possui uma esteira completa configurada em [`.github/workflows/pipeline.yml`](../.github/workflows/pipeline.yml). Sempre que um código novo entra na branch `main` (ou quando o workflow é disparado manualmente via `workflow_dispatch`), duas etapas encadeadas garantem que **nenhuma alteração quebrada chegue à produção**:
+O repositório possui uma esteira completa configurada em [`.github/workflows/pipeline.yml`](../.github/workflows/pipeline.yml). Sempre que um código novo entra na branch `main` (exceto pushes exclusivos de documentação via `paths-ignore`) ou quando o workflow é disparado manualmente via `workflow_dispatch`, duas camadas de verificação garantem que **nenhuma alteração quebrada chegue à produção — e que edições de documentação, testes ou extensão não recriem o contêiner da API sem necessidade**:
 
 ```text
 [1. Push na branch main (ou disparo manual)]
-                     │
+                     │  (ignorado se tocar apenas *.md / docs/** / LICENSE)
                      ▼
 ┌──────────────────────────────────────────────────────────┐
 │ ETAPA 1 — GitHub Actions (Nuvem: ubuntu-latest)          │
+│  • Detecta se houve mudança em runtime/Docker (needs_deploy)│
 │  • Instala dependências enxutas (requirements.runtime)   │
 │  • Baixa recursos do NLTK (stopwords, punkt, punkt_tab)  │
 │  • Executa suíte pytest (mock_mongo) + testes Node.js    │
 └────────────────────┬─────────────────────────────────────┘
-                     │  Passou 100%?
+                     │  Passou 100% E needs_deploy == true (ou manual)?
                      ▼
 ┌──────────────────────────────────────────────────────────┐
 │ ETAPA 2 — Deploy no Servidor Local (Self-Hosted Runner)  │
@@ -63,13 +64,15 @@ O servidor executa dois ambientes completamente isolados na mesma máquina via D
 ## 3. Detalhamento das Etapas do Pipeline
 
 ### Etapa 1 — Testes e Validação (`testes-e-validacao`)
+- **Filtro automático de documentação (`paths-ignore`):** alterações que tocam exclusivamente `**.md`, `docs/**` ou `LICENSE` não disparam o workflow em eventos `push`.
+- **Detecção inteligente de impacto (`detect-changes` → `needs_deploy`):** com `fetch-depth: 0`, compara `github.event.before..github.sha`. Somente quando há alteração em arquivos de runtime/infraestrutura (`runtime/`, `Dockerfile`, `.dockerignore`, `requirements.runtime.txt`, `docker-compose.prod.yml`, `.github/workflows/pipeline.yml` ou `scripts/generate_extension_config.py`) o output `needs_deploy` recebe `true`. Mudanças restritas a testes (`tests/`), extensão (`extension/`) ou docs passam pelos testes no GitHub, mas **pulam** o rebuild/recriação do contêiner.
 - Executa em máquina efêmera `ubuntu-latest` no GitHub, utilizando Python `3.12` com cache de `pip` vinculado a [`requirements.runtime.txt`](../requirements.runtime.txt), além da suíte da extensão em Node.js (`node --test tests/test_extension.mjs`).
 - A suíte Python exige cobertura mínima de **75%** (`pytest tests/ -v --cov-fail-under=75`) via `pytest-cov` já configurado em [`pytest.ini`](../pytest.ini), impedindo regressões não testadas.
 - **Por que usar `requirements.runtime.txt` no CI?** Toda a suíte Python (`pytest tests/ -v`) depende apenas das bibliotecas de execução da API (`fastapi`, `motor`, `nltk`, `geoip2`, `ijson`, etc.) mais os pacotes do `pytest`. Isso evita instalar bibliotecas pesadas usadas apenas em scripts offline de manutenção (`scikit-learn`, `pandas`, `matplotlib`, `locust`), acelerando o CI e validando exatamente o mesmo conjunto de dependências que vai para a imagem Docker.
 - **Como os testes rodam sem MongoDB nem os 13 GB de `data/`?** O [`tests/conftest.py`](../tests/conftest.py) injeta automaticamente a fixture `mock_mongo` (`autouse=True`) e gera artefatos sintéticos mínimos (`document_map.json`, `norms.json`, `idf_warm.db`, `postings.bin`) em diretório temporário quando `data/` não existe.
 
 ### Etapa 2 — Deploy Automatizado (`deploy-producao-local`)
-Executada apenas se `testes-e-validacao` concluir com sucesso (`needs: [testes-e-validacao]`), diretamente no servidor Linux/WSL marcado com `runs-on: self-hosted`, com serialização via `concurrency` (`group: phishio-deploy-prod-local`, `cancel-in-progress: false`) para evitar disputas entre deploys em *pushes* consecutivos sem abortar um deploy já em andamento:
+Executada apenas se `testes-e-validacao` concluir com sucesso **e** (`needs_deploy == 'true'` ou disparo manual via `workflow_dispatch`, útil por exemplo após rotacionar GitHub Secrets), diretamente no servidor Linux/WSL marcado com `runs-on: self-hosted`, com serialização via `concurrency` (`group: phishio-deploy-prod-local`, `cancel-in-progress: false`) para evitar disputas entre deploys em *pushes* consecutivos sem abortar um deploy já em andamento:
 
 1. **Sincronização limpa com o repositório:**
    ```bash
