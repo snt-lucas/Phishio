@@ -65,3 +65,13 @@ def mock_mongo(monkeypatch):
     monkeypatch.setattr("runtime.main.col_reports", mock_col)
     monkeypatch.setattr("runtime.main.col_consent", mock_col)
     return mock_col
+
+
+@pytest.fixture(autouse=True)
+def reset_security_state():
+    """Limpa o rate limiter em memória antes e depois de cada teste."""
+    from runtime.main import rate_limiter
+
+    rate_limiter.reset()
+    yield
+    rate_limiter.reset()

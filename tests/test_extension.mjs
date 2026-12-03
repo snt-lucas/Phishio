@@ -319,23 +319,71 @@ test("manifest.json e scripts da extensão: integridade estrutural e zero refer�
   }
 
   assert.ok(fs.existsSync(path.join(EXT_DIR, "config.js")));
+  assert.ok(fs.existsSync(path.join(EXT_DIR, "config.local.example.js")));
   const cfgCtx = vm.createContext({ chrome: createChromeMock().chrome });
   vm.runInContext(readExt("config.js"), cfgCtx);
   assert.equal(Object.isFrozen(cfgCtx.PhishioConfig), true);
-  assert.ok(cfgCtx.PhishioConfig.DEFAULT_API_ENDPOINT.startsWith("https://"));
-  assert.equal(
-    cfgCtx.PhishioConfig.DEFAULT_API_ENDPOINT,
-    "https://desktop-3g6tb06.tail6d66e2.ts.net/",
-  );
+  assert.equal(cfgCtx.PhishioConfig.DEFAULT_API_ENDPOINT, "http://localhost:8000");
+  assert.equal(cfgCtx.PhishioConfig.DEFAULT_API_KEY, "");
   assert.equal(
     await cfgCtx.PhishioConfig.getApiEndpoint(),
-    "https://desktop-3g6tb06.tail6d66e2.ts.net",
+    "http://localhost:8000",
+  );
+  assert.equal(await cfgCtx.PhishioConfig.getApiKey(), "");
+  assert.deepEqual({ ...(await cfgCtx.PhishioConfig.buildHeaders()) }, {
+    "Content-Type": "application/json",
+  });
+
+  // Precedência: chrome.storage.local > PhishioLocalConfig > padrão
+  const localCfgCtx = vm.createContext({
+    chrome: createChromeMock().chrome,
+    PhishioLocalConfig: {
+      API_ENDPOINT: "https://api.example.test/",
+      API_KEY: "local-secret-key",
+    },
+  });
+  vm.runInContext(readExt("config.js"), localCfgCtx);
+  assert.equal(
+    await localCfgCtx.PhishioConfig.getApiEndpoint(),
+    "https://api.example.test",
+  );
+  assert.equal(await localCfgCtx.PhishioConfig.getApiKey(), "local-secret-key");
+  assert.deepEqual({ ...(await localCfgCtx.PhishioConfig.buildHeaders()) }, {
+    "Content-Type": "application/json",
+    "X-API-Key": "local-secret-key",
+  });
+
+  const overrideCfgCtx = vm.createContext({
+    chrome: createChromeMock({
+      apiEndpoint: "http://localhost:8001/",
+      apiKey: "storage-override-key",
+    }).chrome,
+    PhishioLocalConfig: {
+      API_ENDPOINT: "https://api.example.test/",
+      API_KEY: "local-secret-key",
+    },
+  });
+  vm.runInContext(readExt("config.js"), overrideCfgCtx);
+  assert.equal(
+    await overrideCfgCtx.PhishioConfig.getApiEndpoint(),
+    "http://localhost:8001",
+  );
+  assert.equal(
+    await overrideCfgCtx.PhishioConfig.getApiKey(),
+    "storage-override-key",
+  );
+
+  const cfgSrc = readExt("config.js");
+  assert.equal(
+    /\.ts\.net/i.test(cfgSrc),
+    false,
+    "config.js não deve conter hostname real do Tailscale",
   );
 
   for (const jsFile of ["background.js", "content.js", "popup.js", "welcome.js"]) {
     const src = readExt(jsFile);
     assert.equal(/firebase|firestore|duckdns/i.test(src), false, `${jsFile} ainda contém referência legada`);
-    assert.equal(/DEFAULT_API_ENDPOINT|http:\/\/localhost|tail6d66e2\.ts\.net/i.test(src), false, `${jsFile} duplica endpoint fora de config.js`);
+    assert.equal(/DEFAULT_API_ENDPOINT|http:\/\/localhost|\.ts\.net/i.test(src), false, `${jsFile} duplica endpoint fora de config.js`);
   }
 
   for (const uiFile of ["content.js", "popup.js", "welcome.js"]) {
@@ -614,7 +662,7 @@ test("popup.js (UX/UI): fluxos de LGPD, estados visuais, XAI seguro contra XSS e
 test("background.js: action registerConsent (API Gateway) parametrizado", async () => {
   const cases = [
     {
-      name: "sucesso 200 com endpoint padrão de config.js e TERMS_VERSION",
+      name: "sucesso 200 com endpoint padrão de config.js e TERMS_VERSION sem X-API-Key",
       storage: {},
       fetchImpl: async (url, opts) => ({
         ok: true,
@@ -622,21 +670,24 @@ test("background.js: action registerConsent (API Gateway) parametrizado", async 
         _url: url,
         _opts: opts,
       }),
-      expectedUrl: "https://desktop-3g6tb06.tail6d66e2.ts.net/registrar_consentimento",
+      expectedUrl: "http://localhost:8000/registrar_consentimento",
+      expectedApiKey: undefined,
       expectedSuccess: true,
     },
     {
-      name: "sucesso 200 com override de apiEndpoint",
-      storage: { apiEndpoint: "http://localhost:8001/" },
+      name: "sucesso 200 com override de apiEndpoint e apiKey injeta X-API-Key",
+      storage: { apiEndpoint: "http://localhost:8001/", apiKey: "minha-chave-api" },
       fetchImpl: async () => ({ ok: true, status: 200 }),
       expectedUrl: "http://localhost:8001/registrar_consentimento",
+      expectedApiKey: "minha-chave-api",
       expectedSuccess: true,
     },
     {
       name: "erro HTTP 503 retorna success=false e status",
       storage: {},
       fetchImpl: async () => ({ ok: false, status: 503 }),
-      expectedUrl: "https://desktop-3g6tb06.tail6d66e2.ts.net/registrar_consentimento",
+      expectedUrl: "http://localhost:8000/registrar_consentimento",
+      expectedApiKey: undefined,
       expectedSuccess: false,
       expectedStatus: 503,
     },
@@ -646,7 +697,8 @@ test("background.js: action registerConsent (API Gateway) parametrizado", async 
       fetchImpl: async () => {
         throw new Error("Network down");
       },
-      expectedUrl: "https://desktop-3g6tb06.tail6d66e2.ts.net/registrar_consentimento",
+      expectedUrl: "http://localhost:8000/registrar_consentimento",
+      expectedApiKey: undefined,
       expectedSuccess: false,
       expectedError: "Network down",
     },
@@ -678,6 +730,7 @@ test("background.js: action registerConsent (API Gateway) parametrizado", async 
     });
 
     assert.equal(fetchCalls[0].url, tc.expectedUrl, tc.name);
+    assert.equal(fetchCalls[0].opts.headers["X-API-Key"], tc.expectedApiKey, tc.name);
     const body = JSON.parse(fetchCalls[0].opts.body);
     assert.equal(body.versao_termos, "v1.0", tc.name);
     assert.equal(body.user_agent, "PhishioTestUA", tc.name);
@@ -689,6 +742,61 @@ test("background.js: action registerConsent (API Gateway) parametrizado", async 
       assert.equal(response.error, tc.expectedError, tc.name);
     }
   }
+});
+
+test("background.js: envia X-API-Key de PhishioLocalConfig em check_url e reportar_url", async () => {
+  const mock = createChromeMock({
+    lgpdConsent: true,
+    protectionActive: true,
+  });
+  const fetchCalls = [];
+  const context = vm.createContext({
+    chrome: mock.chrome,
+    importScripts: (file) => {
+      if (file === "config.local.js") {
+        vm.runInContext(
+          'globalThis.PhishioLocalConfig = Object.freeze({ API_ENDPOINT: "https://api.example.test", API_KEY: "chave-prod-local" });',
+          context,
+        );
+        return;
+      }
+      vm.runInContext(readExt(file), context);
+    },
+    fetch: async (url, opts) => {
+      fetchCalls.push({ url, opts });
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ status: "safe", score: 0, url_score: 0, reasons: [] }),
+      };
+    },
+    console,
+    AbortController,
+    setTimeout,
+    clearTimeout,
+  });
+  vm.runInContext(readExt("background.js"), context);
+
+  await new Promise((resolve) => {
+    mock.messageListeners[0](
+      { action: "analisarPagina", url: "https://example.com" },
+      { tab: { id: 15 } },
+      resolve,
+    );
+  });
+
+  await new Promise((resolve) => {
+    mock.messageListeners[0](
+      { action: "reportUrl", url: "https://example.com", vote: 1 },
+      { tab: { id: 15 } },
+      resolve,
+    );
+  });
+
+  assert.equal(fetchCalls[0].url, "https://api.example.test/check_url");
+  assert.equal(fetchCalls[0].opts.headers["X-API-Key"], "chave-prod-local");
+  assert.equal(fetchCalls[1].url, "https://api.example.test/reportar_url");
+  assert.equal(fetchCalls[1].opts.headers["X-API-Key"], "chave-prod-local");
 });
 
 test("welcome.js: aceite delega registerConsent via message passing, trata erro e recusa aciona uninstallSelf", async () => {
