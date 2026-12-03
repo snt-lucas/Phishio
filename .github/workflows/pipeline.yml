@@ -30,6 +30,9 @@ jobs:
           python -m nltk.downloader -q stopwords punkt punkt_tab
           PYTHONPATH=.:./runtime pytest tests/ -v
 
+      - name: Testar Extensão (Fluxos e UX/UI)
+        run: node --test tests/test_extension.mjs
+
   # -------------------------------------------------------------
   # ETAPA 2: Executada no seu computador local (via Self-Hosted Runner)
   # Só executa se os testes na nuvem passarem 100%!
