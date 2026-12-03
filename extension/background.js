@@ -1,20 +1,6 @@
-/** Script de background (Service Worker) responsável por gerenciar a comunicação com a API (FastAPI + MongoDB). */
-// Em ambiente local de desenvolvimento (Docker), o endpoint pode ser sobrescrito em chrome.storage.local ("apiEndpoint") para "http://localhost:8001".
-const DEFAULT_API_ENDPOINT = "http://localhost:8000";
-
-/**
- * Obtém o endpoint ativo da API (permite override em chrome.storage.local para dev/prod).
- * @returns {Promise<string>} URL base da API sem barra final.
- */
-async function getApiEndpoint() {
-  return new Promise((resolve) => {
-    chrome.storage.local.get(["apiEndpoint"], (result) => {
-      const configured =
-        typeof result?.apiEndpoint === "string" ? result.apiEndpoint.trim() : "";
-      const base = configured || DEFAULT_API_ENDPOINT;
-      resolve(base.replace(/\/+$/, ""));
-    });
-  });
+/** Script de background (Service Worker) atuando como API Gateway único para comunicação com a API (FastAPI + MongoDB). */
+if (typeof importScripts === "function") {
+  importScripts("config.js");
 }
 
 /**
@@ -73,6 +59,15 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     });
     return true;
   }
+
+  if (request.action === "registerConsent") {
+    registrarConsentimentoNaAPI(request.versao_termos, request.user_agent).then(
+      (resultado) => {
+        sendResponse(resultado);
+      },
+    );
+    return true;
+  }
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
@@ -88,7 +83,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 async function verificarRapida(url, tabId, sendResponse) {
   setAnalizandoStatus(tabId);
   try {
-    const apiEndpoint = await getApiEndpoint();
+    const apiEndpoint = await PhishioConfig.getApiEndpoint();
     const response = await fetch(`${apiEndpoint}/check_url`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -130,10 +125,13 @@ async function verificarRapida(url, tabId, sendResponse) {
  */
 async function processarAnaliseCompleta(dados, tabId) {
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 15000);
+  const timeoutId = setTimeout(
+    () => controller.abort(),
+    PhishioConfig.REQUEST_TIMEOUT_MS,
+  );
 
   try {
-    const apiEndpoint = await getApiEndpoint();
+    const apiEndpoint = await PhishioConfig.getApiEndpoint();
     const response = await fetch(`${apiEndpoint}/check_url`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -157,6 +155,32 @@ async function processarAnaliseCompleta(dados, tabId) {
       `Erro na análise (CORS, Payload Size ou Timeout) para ${dados.url}:`,
       error,
     );
+  }
+}
+
+/**
+ * Registra o aceite dos termos LGPD na API via Service Worker (API Gateway).
+ * @param {string} [versaoTermos] - Versão dos termos aceitos.
+ * @param {string} [userAgent] - User-Agent do navegador.
+ * @returns {Promise<{success: boolean, status?: number, error?: string}>}
+ */
+async function registrarConsentimentoNaAPI(versaoTermos, userAgent) {
+  try {
+    const apiEndpoint = await PhishioConfig.getApiEndpoint();
+    const response = await fetch(`${apiEndpoint}/registrar_consentimento`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        versao_termos: versaoTermos || PhishioConfig.TERMS_VERSION,
+        user_agent: userAgent || "Desconhecido",
+      }),
+    });
+    if (!response.ok) {
+      return { success: false, status: response.status };
+    }
+    return { success: true };
+  } catch (error) {
+    return { success: false, error: error.message };
   }
 }
 
@@ -187,7 +211,7 @@ function setAnalizandoStatus(tabId) {
  */
 async function enviarReporteParaAPI(url, vote) {
   try {
-    const apiEndpoint = await getApiEndpoint();
+    const apiEndpoint = await PhishioConfig.getApiEndpoint();
     const response = await fetch(`${apiEndpoint}/reportar_url`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
