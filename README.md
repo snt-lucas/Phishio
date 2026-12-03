@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="extension\images\png\logo-phishio.png" alt="Logo Phishio" width="200" />
+  <img src="extension/images/png/logo-phishio.png" alt="Logo Phishio" width="200" />
   <p><em>Sistema Híbrido Colaborativo para Detecção de Phishing em Tempo Real</em></p>
 </div>
 
@@ -13,32 +13,134 @@ https://pedroluckeroth.github.io/Site-Phishio-TCC-Extension/
 
 ## Sobre o Projeto
 
-**Phishio** é um sistema híbrido para detecção de *phishing* em tempo real, desenvolvido como um Trabalho de Conclusão de Curso (TCC). 
+**Phishio** é um sistema híbrido para detecção de *phishing* em tempo real, desenvolvido como Trabalho de Conclusão de Curso (TCC).
 
-O projeto utiliza uma abordagem dupla que combina a precisão da Recuperação de Informação (utilizando o Modelo Vetorial e TF-IDF) com o poder do Crowdsourcing para a validação comunitária de URLs suspeitas.
-
-## Arquitetura
-
-A arquitetura do projeto é composta por dois componentes principais interligados:
-
-* **API Backend:** Desenvolvida em `Python` com o framework `FastAPI`, é responsável pela análise profunda de conteúdo (utilizando motor vetorial TF-IDF) e pelo gerenciamento da reputação das URLs via **Firestore** (Firebase).
-* **Extensão para Google Chrome:** Atua como o cliente do sistema (compatível com **Manifest V3**), analisando silenciosamente as páginas visitadas.
-* **Feedback Visual:** Fornece retorno em tempo real através de um *Popup* interativo guiado por estados claros (<img src="extension\icons\shield-safe-16.png" alt="logo site seguro"/> Seguro, <img src="extension\icons\shield-warning-16.png" alt="logo site suspeito"/> Suspeito, <img src="extension\icons\shield-danger-16.png" alt="logo site phishing"/> Perigoso).
-* **Interatividade:** Alerta o usuário oferecendo ações seguras para evitar ataques. Além disso, a interface permite que o usuário reporte sites maliciosos facilmente, alimentando diretamente a base de dados de *Crowdsourcing*.
+O projeto combina **três camadas complementares de defesa**:
+1. **Análise Estrutural Determinística de URL (`UrlAnalyzer`):** inspeciona sinais da URL em menos de 1 ms (Punycode, caracteres não-ASCII, IP direto, ofuscação com `@`, excesso de subdomínios/hífens, entropia DGA, portas atípicas, *path traversal* e comprimento excessivo), com bloqueio imediato (*Fast-Path*) para URLs críticas e justificativas legíveis (XAI).
+2. **Motor Vetorial Semântico (TF-IDF + SQLite):** analisa o conteúdo textual (DOM) da página usando um índice híbrido RAM/SSD (`norms.json`, `idf_warm.db`, `postings.bin`) para detectar clones de marcas conhecidas, combinando o score vetorial com o score estrutural via composição **Noisy-OR**.
+3. **Crowdsourcing e Cache em Tempo Real (`MongoDB`):** armazena vereditos verificados, consensos comunitários e reportes geolocalizados (`GeoLite2`), além do registro anônimo de consentimento LGPD.
 
 ---
 
-## Instalação e Utilização do Phishio
+## Arquitetura
 
-Siga os passos abaixo para instalar e rodar a extensão diretamente no seu navegador Google Chrome:
+```text
+Extensão Chrome (Manifest V3)
+        │  POST /check_url { url, dom?, content? }
+        ▼
+┌──────────────────────────────────────────────────────────┐
+│                 API Backend (FastAPI)                    │
+│                                                          │
+│  1. UrlAnalyzer (síncrono, < 1ms)                        │
+│       └─ Fast-Path: se sem DOM e url_score >= 0.75       │
+│          ──► bloqueio imediato ("phishing") + cache      │
+│  2. Cache / Reputação (MongoDB 7.0 via Motor Async)      │
+│  3. SearchEngine (TF-IDF + SQLite) + Composição Noisy-OR │
+│       └─ Retorna status, score, url_score e reasons[]    │
+└──────────────────────────────────────────────────────────┘
+```
 
-1. **Obtenha o Pacote:** Baixe o arquivo `.zip` da *Release* mais recente neste repositório e extraia o seu conteúdo para uma pasta de fácil acesso em seu computador.
-2. **Habilite o Modo do Desenvolvedor:** * Abra o Google Chrome.
-   * Digite `chrome://extensions` na sua barra de endereço e aperte Enter.
-   * No canto superior direito da tela, ative a chave **"Modo do desenvolvedor"**.
-3. **Carregue a Extensão:** * Clique no botão **"Carregar sem compactação"** (no canto superior esquerdo da tela).
-   * Selecione a pasta `extension` (dentro dos arquivos que você acabou de extrair).
-   * *Pronto! A proteção já está ativa no seu navegador.*
+### Principais Componentes
+
+* **API Backend (`runtime/`):**
+  * Desenvolvida em `Python` com `FastAPI` e `Uvicorn`.
+  * Persistência assíncrona no **MongoDB 7.0** (`motor`/`pymongo`) nas coleções `reputacao_urls_v2`, `reports_geolocalizados` e `user_consent`.
+  * Motor de sinais estruturais de URL ([`runtime/core/UrlAnalyzer.py`](runtime/core/UrlAnalyzer.py)), motor vetorial TF-IDF ([`runtime/core/SearchEngine.py`](runtime/core/SearchEngine.py)) e geolocalização via MaxMind GeoLite2 ([`runtime/core/GeoLocator.py`](runtime/core/GeoLocator.py)).
+* **Extensão para Google Chrome (`extension/`):**
+  * Compatível com **Manifest V3**, operando em handshake de duas etapas (`needs_content`).
+  * **Feedback Visual:** retorno em tempo real na barra do navegador (<img src="extension/icons/shield-safe-16.png" alt="logo site seguro"/> Seguro, <img src="extension/icons/shield-warning-16.png" alt="logo site suspeito"/> Suspeito, <img src="extension/icons/shield-danger-16.png" alt="logo site phishing"/> Perigoso).
+  * **Onboarding LGPD e Reporte:** coleta de consentimento (`welcome.html`) e envio de votos colaborativos para a base comunitária.
+* **Infraestrutura e CI/CD:**
+  * Ambientes isolados via Docker Compose: **Dev** (`docker-compose.dev.yml`, portas `8001` / `27018`) e **Prod** (`docker-compose.prod.yml`, portas `8000` / `27017`) com *named volumes* para o MongoDB.
+  * Esteira automatizada em [`.github/workflows/pipeline.yml`](.github/workflows/pipeline.yml): executa a suíte de **57 testes** no GitHub Actions (`ubuntu-latest`) e realiza o deploy automático na máquina local via **Self-Hosted Runner**.
+
+---
+
+## Estrutura do Repositório
+
+```text
+Phishio/
+├── runtime/                 # API FastAPI e motores analíticos (core/)
+├── extension/               # Extensão Chrome Manifest V3
+├── tests/                   # Suíte pytest (57 testes unitários, integração, segurança e blackbox)
+├── docs/                    # Documentação técnica (ex.: ANALISE_SINAIS_URL.md)
+├── maintenance/             # Scripts de coleta, preparação de índice e análise
+├── .github/workflows/       # Pipeline de CI/CD (pipeline.yml)
+├── Dockerfile               # Imagem enxuta de runtime (requirements.runtime.txt)
+├── docker-compose.dev.yml   # Ambiente de desenvolvimento (API 8001 + Mongo 27018)
+├── docker-compose.prod.yml  # Ambiente de produção (API 8000 + Mongo 27017)
+├── setup.bat / setup.bash   # Scripts de configuração local (.venv)
+└── CHANGELOG.md             # Histórico detalhado e justificativas das atualizações
+```
+
+---
+
+## Principais Endpoints da API
+
+| Método | Rota | Descrição |
+| :--- | :--- | :--- |
+| `GET` | `/` | Status do serviço e conectividade com o MongoDB |
+| `POST` | `/check_url` | Análise híbrida de URL/DOM (Cache + `UrlAnalyzer` + TF-IDF) com `url_score` e `reasons` |
+| `POST` | `/reportar_url` | Registra voto colaborativo (`1` ou `-1`) e geolocalização por IP |
+| `POST` | `/registrar_consentimento` | Registra aceite dos termos LGPD com hash de IP |
+| `GET` | `/docs` | Documentação interativa Swagger (OpenAPI) |
+
+---
+
+## Como Executar o Backend Localmente
+
+### 1. Via Docker Compose (Recomendado — Linux / WSL2)
+
+> **Pré-requisitos:** crie os arquivos `.env.dev` / `.env.prod` (com `MONGO_URI`) e garanta os artefatos de índice/GeoIP em `data/dev/` ou `data/prod/`.
+
+```bash
+# Ambiente de Desenvolvimento (API na porta 8001, MongoDB na 27018)
+docker compose -f docker-compose.dev.yml up -d --build
+
+# Ambiente de Produção (API na porta 8000, MongoDB na 27017)
+docker compose -f docker-compose.prod.yml up -d --build
+```
+
+### 2. Via Ambiente Virtual Python (`.venv`)
+
+Os scripts de setup configuram o `.venv` no modo enxuto (`requirements.runtime.txt` + `pytest`) por padrão, ou completo com `--full` (`requirements.txt`):
+
+```powershell
+# Windows (PowerShell ou CMD)
+.\setup.bat
+# ou completo: .\setup.bat --full
+```
+
+```bash
+# Linux / WSL
+chmod +x setup.bash
+./setup.bash        # ou ./setup.bash --full
+```
+
+Para executar os testes automatizados (o `conftest.py` usa `mock_mongo` e gera dados sintéticos automaticamente caso `data/` não exista):
+
+```bash
+PYTHONPATH=.:./runtime pytest tests/ -v
+```
+
+---
+
+## Instalação da Extensão no Google Chrome
+
+1. **Obtenha os arquivos:** baixe a *Release* mais recente (ou clone este repositório).
+2. **Habilite o Modo do Desenvolvedor:**
+   * Acesse `chrome://extensions` no Google Chrome.
+   * Ative a chave **"Modo do desenvolvedor"** no canto superior direito.
+3. **Carregue a Extensão:**
+   * Clique em **"Carregar sem compactação"** e selecione a pasta `extension/`.
+   * *(Opcional para testes locais)*: ajuste a constante `API_ENDPOINT` em `extension/background.js` e `extension/welcome.js` para `http://localhost:8001` (Dev) ou `http://localhost:8000` (Prod).
+
+---
+
+## Documentação Complementar
+
+* [`CHANGELOG.md`](CHANGELOG.md) — Histórico completo das alterações, motivos técnicos e impactos no sistema.
+* [`docs/ANALISE_SINAIS_URL.md`](docs/ANALISE_SINAIS_URL.md) — Arquitetura, catálogo de sinais e integração híbrida do `UrlAnalyzer`.
 
 ---
 
@@ -46,4 +148,4 @@ Siga os passos abaixo para instalar e rodar a extensão diretamente no seu naveg
 
 * **Autores:** Pedro Henrique Gomes Lückeroth e Lucas dos Santos Lima
 * **Orientador:** Prof. Sinaide Nunes Bezerra
-* **Instituição:** Pontífica Universidade Católica de Minas Gerais
+* **Instituição:** Pontifícia Universidade Católica de Minas Gerais
