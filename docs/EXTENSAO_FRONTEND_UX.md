@@ -33,23 +33,26 @@ A camada cliente do **Phishio** opera de forma orientada a eventos (*event-drive
 | Arquivo | Papel | Responsabilidades Técnicas |
 | :--- | :--- | :--- |
 | [`manifest.json`](../extension/manifest.json) | Manifesto V3 | Declara permissões (`storage`, `activeTab`, `tabs`, `management`), `service_worker`, `content_scripts` em `document_idle` e `default_popup: "popup.html"`. |
-| [`background.js`](../extension/background.js) | Service Worker | Resolve dinamicamente o `apiEndpoint` (padrão `http://localhost:8000`, sobrescrevível em `chrome.storage.local`), executa `verificarRapida`, `processarAnaliseCompleta`, `enviarReporteParaAPI`, gerencia ícone/badge por `tabId` e limpa chaves temporárias no `chrome.tabs.onRemoved`. |
+| [`config.js`](../extension/config.js) | Configuração Central (*SSOT*) | Objeto imutável (`Object.freeze(PhishioConfig)`) que centraliza `DEFAULT_API_ENDPOINT` (`http://localhost:8000`), `TERMS_VERSION`, `REQUEST_TIMEOUT_MS` e `getApiEndpoint()` (com override via `chrome.storage.local`). |
+| [`background.js`](../extension/background.js) | Service Worker (*API Gateway*) | Carrega `config.js` via `importScripts("config.js")` e centraliza **todas** as chamadas HTTP da extensão (`verificarRapida`, `processarAnaliseCompleta`, `enviarReporteParaAPI`, `registrarConsentimentoNaAPI`), além de gerenciar ícone/badge por `tabId` e limpar chaves no `chrome.tabs.onRemoved`. |
 | [`content.js`](../extension/content.js) | Content Script | Ignora protocolos internos (`chrome://`, `about:`, `file://`), envia apenas a URL no handshake com timeout de 10s (`sendMessageComTimeout`), e **somente quando `needsContent === true`** clona o DOM removendo `<script>`, `<style>`, `<svg>`, `<img>`, `<video>`, `<audio>`, `<canvas>` e `<iframe>` antes de transmitir. |
 | [`popup.html`](../extension/popup.html) / [`popup.js`](../extension/popup.js) / [`popup.css`](../extension/popup.css) | Interface Principal | Controla o toggle de proteção ativa, exibe estados visuais, renderiza até 3 fatores explicáveis (`reasons`) via `textContent` (proteção contra XSS) e gerencia o fluxo de reporte colaborativo. |
-| [`welcome.html`](../extension/welcome.html) / [`welcome.js`](../extension/welcome.js) | Onboarding LGPD | Aberta automaticamente em aba dedicada no `onInstalled`, coleta o aceite enviando `POST /registrar_consentimento` para a API (MongoDB) ou permite desinstalação imediata via `chrome.management.uninstallSelf`. |
+| [`welcome.html`](../extension/welcome.html) / [`welcome.js`](../extension/welcome.js) | Onboarding LGPD | Aberta automaticamente em aba dedicada no `onInstalled`, delega o aceite ao Service Worker via `chrome.runtime.sendMessage({ action: "registerConsent" })` (sem `fetch` direto) ou permite desinstalação imediata via `chrome.management.uninstallSelf`. |
 
 ---
 
-## 2. Integração com a API (MongoDB) e `UrlAnalyzer`
+## 2. Padrões de Projeto, Integração com API (MongoDB) e `UrlAnalyzer`
 
-1. **Zero dependências diretas de banco:** a extensão não se comunica com Firestore nem diretamente com o MongoDB; toda comunicação ocorre via HTTP JSON com a API FastAPI.
-2. **Alternância flexível de ambiente (Prod / Dev):**
-   - Por padrão, `DEFAULT_API_ENDPOINT` aponta para `http://localhost:8000` (API de Produção local no Docker).
+1. **Single Source of Truth (`Immutable Configuration Object` em `config.js`):** todas as constantes de comunicação (`DEFAULT_API_ENDPOINT`, `TERMS_VERSION`, `REQUEST_TIMEOUT_MS`) residem em um único objeto congelado (`Object.freeze`) em [`extension/config.js`](../extension/config.js), eliminando divergência entre arquivos.
+2. **API Gateway / Message Passing (`background.js`):** as páginas e scripts de UI (`content.js`, `popup.js`, `welcome.js`) **não** executam `fetch()` diretamente; todas as requisições HTTP para a API FastAPI (MongoDB) passam exclusivamente pelo Service Worker (`analisarPagina`, `enviarDadosCompletos`, `reportUrl`, `registerConsent`), concentrando timeouts, logs e tratamento de erros em um único ponto.
+3. **Zero dependências diretas de banco:** a extensão não se comunica com Firestore nem diretamente com o MongoDB; toda comunicação ocorre via HTTP JSON com a API FastAPI.
+4. **Alternância flexível de ambiente (Prod / Dev):**
+   - Por padrão, `PhishioConfig.DEFAULT_API_ENDPOINT` aponta para `http://localhost:8000` (API de Produção local no Docker).
    - Para testar contra o ambiente de desenvolvimento (`8001`) sem editar código-fonte, basta definir `apiEndpoint` no `chrome.storage.local` via DevTools do Service Worker:
      ```js
      chrome.storage.local.set({ apiEndpoint: "http://localhost:8001" });
      ```
-3. **Suporte completo ao Fast-Path e XAI (`analysis_${tabId}`):**
+5. **Suporte completo ao Fast-Path e XAI (`analysis_${tabId}`):**
    - Quando o `UrlAnalyzer` bloqueia uma URL crítica já no handshake inicial (sem DOM), `background.js` não solicita o DOM ao `content.js`, grava `status_${tabId}` e `analysis_${tabId}` (incluindo `score`, `url_score` e `reasons`) e muda imediatamente o escudo/badge da aba para perigo (`X`).
    - Se a API estiver offline ou retornar erro HTTP no handshake, o Service Worker limpa o badge e **não** força o `content.js` a extrair e enviar o DOM em vão.
 
