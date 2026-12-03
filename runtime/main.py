@@ -1,4 +1,4 @@
-"""Módulo principal da API FastAPI para detecção de phishing (MongoDB + Motor Vetorial SQLite)."""
+"""Módulo principal da API FastAPI para detecção híbrida de phishing (MongoDB + Analisador de URL + Motor Vetorial SQLite)."""
 
 import os
 import sys
@@ -20,6 +20,7 @@ from motor.motor_asyncio import AsyncIOMotorClient
 
 from core.GeoLocator import get_location_by_ip
 from core.SearchEngine import SearchEngine
+from core.UrlAnalyzer import default_url_analyzer
 
 if sys.platform == "win32":
     asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
@@ -34,12 +35,16 @@ logging.getLogger("urllib3.connectionpool").setLevel(logging.ERROR)
 
 TRUSTED_PROXIES = {"127.0.0.1", "::1", "206.189.204.241", "172.17.0.1", "172.18.0.1"}
 
+URL_FAST_BLOCK_THRESHOLD = 0.75
+PHISHING_THRESHOLD = 0.75
+SUSPICIOUS_THRESHOLD = 0.40
+
 logger.info("Iniciando o carregamento prévio do Motor Vetorial")
 search_engine = SearchEngine()
 
 app = FastAPI(
     title="Phishio API",
-    description="API para detecção híbrida de phishing (MongoDB Cache + Motor Vetorial SQLite).",
+    description="API para detecção híbrida de phishing (MongoDB Cache + Analisador de URL + Motor Vetorial SQLite).",
     version="1.0.0",
 )
 
@@ -103,6 +108,14 @@ class CheckUrlResponse(BaseModel):
         description="O veredito da análise: 'safe', 'suspicious', 'phishing', ou 'needs_content'.",
     )
     score: float = Field(..., description="O score de confiança do veredito.")
+    url_score: float = Field(
+        default=0.0,
+        description="Score de risco estrutural calculado exclusivamente sobre os sinais da URL [0.0, 1.0].",
+    )
+    reasons: list[str] = Field(
+        default_factory=list,
+        description="Explicações estruturadas dos fatores de risco detectados (XAI).",
+    )
 
 
 class ReportRequest(BaseModel):
@@ -203,15 +216,37 @@ async def redirecionar_avaliadores():
     )
 
 
+def combine_risk_scores(vector_score: float, url_score: float) -> float:
+    """Combina o score vetorial (TF-IDF) e o score estrutural de URL via Noisy-OR."""
+    v = max(0.0, min(1.0, float(vector_score)))
+    u = max(0.0, min(1.0, float(url_score)))
+    return round(min(1.0, v + u - (v * u)), 4)
+
+
+def classify_risk_score(score: float) -> str:
+    """Classifica o score final em 'phishing', 'suspicious' ou 'safe'."""
+    if score >= PHISHING_THRESHOLD:
+        return "phishing"
+    if score >= SUSPICIOUS_THRESHOLD:
+        return "suspicious"
+    return "safe"
+
+
 @app.post("/check_url", response_model=CheckUrlResponse)
 async def check_url(request: CheckUrlRequest):
-    """Verifica o status de segurança de uma URL validando no Cache do MongoDB ou acionando a análise vetorial."""
-    doc_id = generate_doc_id(request.url)
+    """Verifica o status de segurança de uma URL combinando Cache MongoDB, UrlAnalyzer e Motor Vetorial."""
+    raw_url = request.url or ""
+    doc_id = generate_doc_id(raw_url)
+
+    # Análise estrutural síncrona (< 1ms, sem I/O)
+    url_analysis = default_url_analyzer.analyze(raw_url)
+    url_score = url_analysis.risk_score
+    url_reasons = list(url_analysis.reasons)
 
     # 1. Consulta em Cache (MongoDB)
     if col_reputacao is not None:
         try:
-            logger.debug(f"[MONGO] Buscando ID: {doc_id} para URL: {request.url}")
+            logger.debug(f"[MONGO] Buscando ID: {doc_id} para URL: {raw_url}")
             doc = await col_reputacao.find_one({"_id": doc_id})
 
             if doc:
@@ -222,49 +257,43 @@ async def check_url(request: CheckUrlRequest):
                 logger.debug(f"[MONGO] Documento em Cache! Status: {status_banco}, Score: {score}")
 
                 if is_verified:
-                    logger.info(f"[CACHE HIT] Status: {status_banco} (Autoridade) | Score: {score} | URL: {request.url}")
-                    return CheckUrlResponse(status=status_banco, score=score)
+                    logger.info(f"[CACHE HIT] Status: {status_banco} (Autoridade) | Score: {score} | URL: {raw_url}")
+                    cached_reasons = doc.get("reasons", []) if status_banco == "safe" else (doc.get("reasons") or url_reasons)
+                    return CheckUrlResponse(
+                        status=status_banco,
+                        score=score,
+                        url_score=url_score,
+                        reasons=cached_reasons,
+                    )
 
                 if score >= 15:
-                    logger.info(f"[CACHE HIT] Status: phishing (Comunidade) | Score: {score} | URL: {request.url}")
-                    return CheckUrlResponse(status="phishing", score=score)
+                    logger.info(f"[CACHE HIT] Status: phishing (Comunidade) | Score: {score} | URL: {raw_url}")
+                    return CheckUrlResponse(
+                        status="phishing",
+                        score=score,
+                        url_score=url_score,
+                        reasons=doc.get("reasons") or url_reasons,
+                    )
 
                 if score < 0:
-                    logger.info(f"[CACHE HIT] Status: safe (Comunidade) | Score: {score} | URL: {request.url}")
-                    return CheckUrlResponse(status="safe", score=score)
+                    logger.info(f"[CACHE HIT] Status: safe (Comunidade) | Score: {score} | URL: {raw_url}")
+                    return CheckUrlResponse(
+                        status="safe",
+                        score=score,
+                        url_score=url_score,
+                        reasons=doc.get("reasons", []),
+                    )
 
-                logger.info(f"[CACHE NEUTRAL] Score: {score}. Acionando análise profunda para URL: {request.url}")
+                logger.info(f"[CACHE NEUTRAL] Score: {score}. Acionando análise profunda para URL: {raw_url}")
             else:
-                logger.info(f"[CACHE MISS] ID: {doc_id} ausente no MongoDB. URL: {request.url}")
+                logger.info(f"[CACHE MISS] ID: {doc_id} ausente no MongoDB. URL: {raw_url}")
         except Exception as e:
-            logger.error(f"Erro na consulta de cache MongoDB para {request.url}: {e}")
+            logger.error(f"Erro na consulta de cache MongoDB para {raw_url}: {e}")
 
-    # 2. Se não encontrou no cache ou é neutro, precisa do DOM para análise vetorial
+    # 2. Fast-Path Estrutural: se DOM não foi fornecido, bloqueia imediatamente se URL for crítica
     if not request.dom or request.dom.strip() == "":
-        logger.info(f"[CONTENT NEEDED] DOM não fornecido. Solicitando à extensão para URL: {request.url}")
-        return CheckUrlResponse(status="needs_content", score=0.0)
-
-    # 3. Análise Vetorial (Motor SQLite / TF-IDF)
-    logger.info(f"[VECTOR ENGINE] Acionando análise de conteúdo para URL: {request.url}")
-    try:
-        texto_base = request.content if request.content else request.dom
-
-        vetor_query = await asyncio.to_thread(search_engine.gerar_vetor_consulta_tfidf, texto_base)
-        resultados = await asyncio.to_thread(search_engine.ranquear_documentos_completo, vetor_query)
-
-        if resultados:
-            maior_score = resultados[0][1]
-
-            if maior_score > 0.75:
-                status_final = "phishing"
-            elif maior_score > 0.4:
-                status_final = "suspicious"
-            else:
-                status_final = "safe"
-
-            logger.info(f"[VECTOR RESULT] Status Final: {status_final} | Score Máximo: {maior_score:.4f} | URL: {request.url}")
-
-            # Salvar resultado da análise vetorial no MongoDB
+        if url_analysis.is_valid and url_score >= URL_FAST_BLOCK_THRESHOLD:
+            logger.info(f"[URL FAST-BLOCK] Score URL: {url_score:.4f} | Motivos: {len(url_reasons)} | URL: {raw_url}")
             if col_reputacao is not None:
                 try:
                     now = datetime.now(ZoneInfo("America/Sao_Paulo"))
@@ -272,22 +301,98 @@ async def check_url(request: CheckUrlRequest):
                         {"_id": doc_id},
                         {
                             "$set": {
-                                "url": request.url,
-                                "status": status_final,
+                                "url": raw_url,
+                                "status": "phishing",
                                 "consensus_score": 0,
                                 "verificado_sistema": True,
-                                "score_vetorial": maior_score,
+                                "score_vetorial": 0.0,
+                                "score_url": url_score,
+                                "score_final": url_score,
+                                "reasons": url_reasons,
+                                "detection_source": "url_analyzer",
                                 "last_updated": now,
                             }
                         },
                         upsert=True,
                     )
                 except Exception as cache_err:
-                    logger.error(f"Erro ao salvar cache MongoDB para {request.url}: {cache_err}")
+                    logger.error(f"Erro ao salvar cache MongoDB no fast-block para {raw_url}: {cache_err}")
 
-            return CheckUrlResponse(status=status_final, score=maior_score)
+            return CheckUrlResponse(
+                status="phishing",
+                score=url_score,
+                url_score=url_score,
+                reasons=url_reasons,
+            )
 
-        return CheckUrlResponse(status="safe", score=0.0)
+        logger.info(f"[CONTENT NEEDED] DOM não fornecido. Solicitando à extensão para URL: {raw_url}")
+        return CheckUrlResponse(
+            status="needs_content",
+            score=url_score,
+            url_score=url_score,
+            reasons=url_reasons,
+        )
+
+    # 3. Análise Híbrida (Motor Vetorial SQLite / TF-IDF + Sinais Estruturais de URL)
+    logger.info(f"[VECTOR ENGINE] Acionando análise híbrida de conteúdo para URL: {raw_url}")
+    try:
+        texto_base = request.content if request.content else request.dom
+
+        vetor_query = await asyncio.to_thread(search_engine.gerar_vetor_consulta_tfidf, texto_base)
+        resultados = await asyncio.to_thread(search_engine.ranquear_documentos_completo, vetor_query)
+
+        vector_score = float(resultados[0][1]) if resultados else 0.0
+        score_final = combine_risk_scores(vector_score, url_score)
+        status_final = classify_risk_score(score_final)
+
+        reasons = list(url_reasons)
+        if vector_score >= PHISHING_THRESHOLD:
+            reasons.append(f"Alta similaridade textual com páginas de phishing conhecidas (score vetorial: {vector_score:.2f}).")
+        elif vector_score >= SUSPICIOUS_THRESHOLD:
+            reasons.append(f"Similaridade textual moderada com padrões suspeitos (score vetorial: {vector_score:.2f}).")
+
+        logger.info(
+            f"[HYBRID RESULT] Status: {status_final} | Final: {score_final:.4f} "
+            f"(Vetorial: {vector_score:.4f}, URL: {url_score:.4f}) | URL: {raw_url}"
+        )
+
+        if col_reputacao is not None and (resultados or status_final != "safe"):
+            try:
+                if resultados and url_score > 0:
+                    detection_source = "hybrid"
+                elif resultados:
+                    detection_source = "vector_engine"
+                else:
+                    detection_source = "url_analyzer"
+
+                now = datetime.now(ZoneInfo("America/Sao_Paulo"))
+                await col_reputacao.update_one(
+                    {"_id": doc_id},
+                    {
+                        "$set": {
+                            "url": raw_url,
+                            "status": status_final,
+                            "consensus_score": 0,
+                            "verificado_sistema": True,
+                            "score_vetorial": vector_score,
+                            "score_url": url_score,
+                            "score_final": score_final,
+                            "reasons": reasons,
+                            "detection_source": detection_source,
+                            "last_updated": now,
+                        }
+                    },
+                    upsert=True,
+                )
+            except Exception as cache_err:
+                logger.error(f"Erro ao salvar cache MongoDB para {raw_url}: {cache_err}")
+
+        return CheckUrlResponse(
+            status=status_final,
+            score=score_final,
+            url_score=url_score,
+            reasons=reasons,
+        )
 
     except Exception as e:
         logger.error(f"Erro crítico no motor vetorial: {e}")
