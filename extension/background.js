@@ -1,6 +1,41 @@
-/** Script de background (Service Worker) responsável por gerenciar a comunicação com a API. */
-// Em ambiente local de desenvolvimento (Docker), altere para: "http://localhost:8001"
-const API_ENDPOINT = "https://phishio.duckdns.org";
+/** Script de background (Service Worker) responsável por gerenciar a comunicação com a API (FastAPI + MongoDB). */
+// Em ambiente local de desenvolvimento (Docker), o endpoint pode ser sobrescrito em chrome.storage.local ("apiEndpoint") para "http://localhost:8001".
+const DEFAULT_API_ENDPOINT = "http://localhost:8000";
+
+/**
+ * Obtém o endpoint ativo da API (permite override em chrome.storage.local para dev/prod).
+ * @returns {Promise<string>} URL base da API sem barra final.
+ */
+async function getApiEndpoint() {
+  return new Promise((resolve) => {
+    chrome.storage.local.get(["apiEndpoint"], (result) => {
+      const configured =
+        typeof result?.apiEndpoint === "string" ? result.apiEndpoint.trim() : "";
+      const base = configured || DEFAULT_API_ENDPOINT;
+      resolve(base.replace(/\/+$/, ""));
+    });
+  });
+}
+
+/**
+ * Persiste o veredito e os detalhes explicáveis (XAI) da análise para a aba atual.
+ * @param {number} tabId - ID da aba analisada.
+ * @param {Object} resultado - Resposta JSON da rota /check_url.
+ */
+async function salvarResultadoAnalise(tabId, resultado) {
+  const analysis = {
+    status: resultado.status,
+    score: Number(resultado.score || 0),
+    url_score: Number(resultado.url_score || 0),
+    reasons: Array.isArray(resultado.reasons) ? resultado.reasons : [],
+    updatedAt: Date.now(),
+  };
+
+  await chrome.storage.local.set({
+    [`status_${tabId}`]: resultado.status,
+    [`analysis_${tabId}`]: analysis,
+  });
+}
 
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.action === "analisarPagina") {
@@ -41,11 +76,11 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
-  chrome.storage.local.remove(`status_${tabId}`);
+  chrome.storage.local.remove([`status_${tabId}`, `analysis_${tabId}`]);
 });
 
 /**
- * Realiza a verificação rápida de reputação da URL acionando o endpoint de cache da API de backend.
+ * Realiza a verificação rápida (Cache MongoDB + Fast-Path estrutural do UrlAnalyzer).
  * @param {string} url - A URL a ser verificada.
  * @param {number} tabId - O ID da aba respectiva para atualização visual.
  * @param {Function} sendResponse - Função callback para comunicar a extensão de content script.
@@ -53,31 +88,43 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 async function verificarRapida(url, tabId, sendResponse) {
   setAnalizandoStatus(tabId);
   try {
-    const response = await fetch(`${API_ENDPOINT}/check_url`, {
+    const apiEndpoint = await getApiEndpoint();
+    const response = await fetch(`${apiEndpoint}/check_url`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ url }),
     });
+    if (!response.ok) {
+      throw new Error(`Status HTTP inesperado: ${response.status}`);
+    }
+
     const resultado = await response.json();
 
     if (
       resultado.status === "needs_content" ||
       resultado.status === "unknown"
     ) {
+      if (
+        (Array.isArray(resultado.reasons) && resultado.reasons.length > 0) ||
+        Number(resultado.url_score || 0) > 0
+      ) {
+        await salvarResultadoAnalise(tabId, resultado);
+      }
       sendResponse({ needsContent: true, protectionActive: true });
     } else {
-      await chrome.storage.local.set({ [`status_${tabId}`]: resultado.status });
+      await salvarResultadoAnalise(tabId, resultado);
       atualizarInterface(resultado.status, tabId);
       sendResponse({ needsContent: false, protectionActive: true });
     }
   } catch (error) {
     console.error("Erro na verificação rápida:", error);
-    sendResponse({ needsContent: true, protectionActive: true });
+    limparBadge(tabId);
+    sendResponse({ needsContent: false, protectionActive: true, error: true });
   }
 }
 
 /**
- * Processa a análise vetorial acionando o motor completo (quando há ocorrência de URL Zero-hora).
+ * Processa a análise híbrida completa (DOM + UrlAnalyzer + Motor Vetorial TF-IDF).
  * @param {Object} dados - O objeto com o payload contendo URL, texto do DOM e conteúdo extraído.
  * @param {number} tabId - O ID da aba analisada.
  */
@@ -86,7 +133,8 @@ async function processarAnaliseCompleta(dados, tabId) {
   const timeoutId = setTimeout(() => controller.abort(), 15000);
 
   try {
-    const response = await fetch(`${API_ENDPOINT}/check_url`, {
+    const apiEndpoint = await getApiEndpoint();
+    const response = await fetch(`${apiEndpoint}/check_url`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(dados),
@@ -96,7 +144,7 @@ async function processarAnaliseCompleta(dados, tabId) {
     clearTimeout(timeoutId);
     if (response.ok) {
       const resultado = await response.json();
-      await chrome.storage.local.set({ [`status_${tabId}`]: resultado.status });
+      await salvarResultadoAnalise(tabId, resultado);
       atualizarInterface(resultado.status, tabId);
     } else {
       console.error(`Falha no envio do DOM. Status HTTP: ${response.status}`);
@@ -139,7 +187,8 @@ function setAnalizandoStatus(tabId) {
  */
 async function enviarReporteParaAPI(url, vote) {
   try {
-    const response = await fetch(`${API_ENDPOINT}/reportar_url`, {
+    const apiEndpoint = await getApiEndpoint();
+    const response = await fetch(`${apiEndpoint}/reportar_url`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ url, voto: vote }),
@@ -198,12 +247,20 @@ function atualizarInterface(status, tabId) {
 }
 
 /**
- * Restabelece a limpeza de elementos flutuantes (badge e tooltip) no ícone para seu estado inativo.
+ * Restabelece a limpeza de elementos flutuantes (badge e ícone) para seu estado inativo.
  * @param {number} tabId - O ID da aba.
  */
 function limparBadge(tabId) {
   chrome.action.setBadgeText({ tabId: tabId, text: "" });
-  chrome.action.setIcon({ tabId: tabId, path: "icons/shield-inactive-48.png" });
+  chrome.action.setIcon({
+    tabId: tabId,
+    path: {
+      16: "icons/shield-inactive-16.png",
+      32: "icons/shield-inactive-32.png",
+      48: "icons/shield-inactive-48.png",
+      128: "icons/shield-inactive-128.png",
+    },
+  });
 }
 
 /**

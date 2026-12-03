@@ -8,6 +8,52 @@ document.addEventListener("DOMContentLoaded", function () {
   const innerContent = document.getElementById("inner-content");
 
   /**
+   * Gera chave de armazenamento UTF-8 segura para evitar falha de btoa() em URLs Unicode.
+   * @param {string} url - URL da aba atual.
+   * @returns {string} Chave de voto no storage local.
+   */
+  function buildVoteStorageKey(url) {
+    return `voted_${encodeURIComponent(url)}`;
+  }
+
+  /**
+   * Constrói de forma segura (via textContent, sem innerHTML) o bloco de explicabilidade (XAI).
+   * @param {string[]} reasons - Lista de justificativas retornadas pelo backend.
+   * @returns {HTMLElement|null} Container DOM com até 3 motivos ou null.
+   */
+  function renderReasonsElement(reasons) {
+    if (!Array.isArray(reasons) || reasons.length === 0) {
+      return null;
+    }
+
+    const box = document.createElement("div");
+    box.className = "reasons-box";
+
+    const title = document.createElement("div");
+    title.className = "reasons-title";
+    title.textContent = "Fatores detectados:";
+    box.appendChild(title);
+
+    const list = document.createElement("ul");
+    list.className = "reasons-list";
+
+    reasons.slice(0, 3).forEach((reason) => {
+      if (typeof reason === "string" && reason.trim()) {
+        const item = document.createElement("li");
+        item.textContent = reason;
+        list.appendChild(item);
+      }
+    });
+
+    if (list.children.length === 0) {
+      return null;
+    }
+
+    box.appendChild(list);
+    return box;
+  }
+
+  /**
    * Atualiza o estado de exibição principal verificando o consentimento LGPD e status da proteção na aba atual.
    */
   function updateDisplayState() {
@@ -19,6 +65,19 @@ document.addEventListener("DOMContentLoaded", function () {
           toggle.disabled = true;
           showOffScreen();
           statusBadge.textContent = "Aceite os Termos (LGPD) para usar";
+
+          const contentWrapper =
+            innerContent.querySelector(".contribution-content") || innerContent;
+          if (!document.getElementById("open-lgpd-btn")) {
+            const btnLgpd = document.createElement("button");
+            btnLgpd.id = "open-lgpd-btn";
+            btnLgpd.className = "report-btn";
+            btnLgpd.textContent = "Abrir Termos (LGPD)";
+            btnLgpd.onclick = () => {
+              chrome.tabs.create({ url: "welcome.html" });
+            };
+            contentWrapper.appendChild(btnLgpd);
+          }
           return;
         }
 
@@ -37,14 +96,20 @@ document.addEventListener("DOMContentLoaded", function () {
             function (tabs) {
               if (tabs[0]) {
                 const tabId = tabs[0].id;
-                chrome.storage.local.get([`status_${tabId}`], function (data) {
-                  const status = data[`status_${tabId}`] || "safe";
+                chrome.storage.local.get(
+                  [`status_${tabId}`, `analysis_${tabId}`],
+                  function (data) {
+                    const savedAnalysis = data[`analysis_${tabId}`];
+                    const status =
+                      savedAnalysis?.status || data[`status_${tabId}`] || "safe";
+                    const analysis = savedAnalysis || { status, reasons: [] };
 
-                  if (status === "phishing") showPerigoScreen();
-                  else if (status === "suspect" || status === "suspicious")
-                    showSuspeitoScreen();
-                  else showSecureScreen();
-                });
+                    if (status === "phishing") showPerigoScreen(analysis);
+                    else if (status === "suspect" || status === "suspicious")
+                      showSuspeitoScreen(analysis);
+                    else showSecureScreen();
+                  },
+                );
               }
             },
           );
@@ -60,22 +125,45 @@ document.addEventListener("DOMContentLoaded", function () {
    */
   function realizarReporte(voto, botaoClicado) {
     chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
-      const urlAtual = tabs[0].url;
-      const storageKey = `voted_${btoa(urlAtual)}`;
+      const currentTab = tabs && tabs[0];
+      const urlAtual = currentTab?.url || "";
+
+      if (!urlAtual.startsWith("http")) {
+        const erroAntigo = document.getElementById("phishio-inline-error");
+        if (erroAntigo) erroAntigo.remove();
+
+        const erroDiv = document.createElement("div");
+        erroDiv.id = "phishio-inline-error";
+        erroDiv.style.color = "#c62828";
+        erroDiv.style.fontSize = "12px";
+        erroDiv.style.marginTop = "12px";
+        erroDiv.style.fontWeight = "bold";
+        erroDiv.style.textAlign = "center";
+        erroDiv.style.width = "100%";
+        erroDiv.textContent =
+          "⚠ Não é possível reportar páginas internas do navegador.";
+
+        botaoClicado.parentNode.parentNode.appendChild(erroDiv);
+        return;
+      }
+
+      const storageKey = buildVoteStorageKey(urlAtual);
 
       chrome.storage.local.get([storageKey], (res) => {
         if (res[storageKey]) {
           const container = botaoClicado.parentNode.parentNode;
-          const aviso = document.createElement("div");
-          aviso.style.color = "#2e7d32";
-          aviso.style.fontSize = "12px";
-          aviso.style.marginTop = "10px";
-          aviso.style.fontWeight = "bold";
-          aviso.style.textAlign = "center";
-          aviso.textContent =
-            "✔ Você já reportou este site. Estamos computando sua opinião!";
-
-          container.appendChild(aviso);
+          if (!document.getElementById("phishio-already-voted")) {
+            const aviso = document.createElement("div");
+            aviso.id = "phishio-already-voted";
+            aviso.style.color = "#2e7d32";
+            aviso.style.fontSize = "12px";
+            aviso.style.marginTop = "10px";
+            aviso.style.fontWeight = "bold";
+            aviso.style.textAlign = "center";
+            aviso.textContent =
+              "✔ Você já reportou este site. Estamos computando sua opinião!";
+            container.appendChild(aviso);
+          }
           botaoClicado.disabled = true;
           return;
         }
@@ -173,21 +261,36 @@ document.addEventListener("DOMContentLoaded", function () {
 
   /**
    * Exibe a tela de alerta moderado para sites suspeitos, encorajando a colaboração do usuário.
+   * @param {Object} [analysis] - Metadados e motivos explicáveis (XAI) da análise.
    */
-  function showSuspeitoScreen() {
+  function showSuspeitoScreen(analysis) {
     removeBackButton();
     mainIcon.src = "images/svg/shield-suspicious-128.svg";
     statusBadge.textContent = "Tenha cautela, este site pode ser perigoso.";
     statusBadge.className = "status-badge suspect";
     infoBox.className = "contribution-box suspect";
     boxTitle.style.display = "none";
+
+    const hasReasons =
+      analysis && Array.isArray(analysis.reasons) && analysis.reasons.length > 0;
+    const subtitulo = hasReasons
+      ? "Anomalias detectadas nesta página:"
+      : "Alguns usuários reportaram<br>este site como suspeito";
+
     innerContent.innerHTML = `
-        <div class="suspect-text">Alguns usuários reportaram<br>este site como suspeito</div>
+        <div class="suspect-text">${subtitulo}</div>
         <div class="suspect-button-group">
             <button class="suspect-choice-btn btn-choice-secure" id="confirm-secure-choice">Reportar<br>site seguro</button>
             <button class="suspect-choice-btn btn-choice-suspect" id="confirm-suspect-choice">Reportar site<br>suspeito</button>
         </div>
     `;
+
+    const reasonsEl = renderReasonsElement(analysis?.reasons);
+    if (reasonsEl) {
+      const btnGroup = innerContent.querySelector(".suspect-button-group");
+      innerContent.insertBefore(reasonsEl, btnGroup);
+    }
+
     document.getElementById("confirm-secure-choice").onclick = (e) =>
       realizarReporte(-1, e.currentTarget);
     document.getElementById("confirm-suspect-choice").onclick = (e) =>
@@ -196,8 +299,9 @@ document.addEventListener("DOMContentLoaded", function () {
 
   /**
    * Exibe a tela de perigo extremo, alertando categoricamente sobre phishing e dificultando a continuidade.
+   * @param {Object} [analysis] - Metadados e motivos explicáveis (XAI) da análise.
    */
-  function showPerigoScreen() {
+  function showPerigoScreen(analysis) {
     removeBackButton();
     mainIcon.src = "images/svg/shield-danger-128.svg";
     statusBadge.innerHTML = "CUIDADO!<br>PHISHING DETECTADO.";
@@ -216,6 +320,12 @@ document.addEventListener("DOMContentLoaded", function () {
         </a>
     `;
 
+    const reasonsEl = renderReasonsElement(analysis?.reasons);
+    if (reasonsEl) {
+      const btnGroup = innerContent.querySelector(".danger-button-group");
+      innerContent.insertBefore(reasonsEl, btnGroup);
+    }
+
     document.getElementById("danger-back-btn").onclick = () => {
       chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
         if (tabs.length > 0) {
@@ -233,7 +343,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
     document.getElementById("false-positive-link").onclick = (e) => {
       e.preventDefault();
-      showFeedbackScreen(showPerigoScreen);
+      showFeedbackScreen(() => showPerigoScreen(analysis));
     };
   }
 

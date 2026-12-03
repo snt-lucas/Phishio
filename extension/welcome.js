@@ -1,23 +1,39 @@
 /**
- * Script responsável pela interface de boas-vindas, coletando o aceite da LGPD 
+ * Script responsável pela interface de boas-vindas, coletando o aceite da LGPD
  * pelo usuário e inicializando as flags de proteção da extensão.
  */
+const DEFAULT_API_ENDPOINT = "http://localhost:8000";
+
+/**
+ * Obtém o endpoint ativo da API (permite override em chrome.storage.local para dev/prod).
+ * @returns {Promise<string>} URL base da API sem barra final.
+ */
+async function getApiEndpoint() {
+  return new Promise((resolve) => {
+    chrome.storage.local.get(["apiEndpoint"], (result) => {
+      const configured =
+        typeof result?.apiEndpoint === "string" ? result.apiEndpoint.trim() : "";
+      const base = configured || DEFAULT_API_ENDPOINT;
+      resolve(base.replace(/\/+$/, ""));
+    });
+  });
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   const btnAgree = document.getElementById("btn-agree");
   const btnDecline = document.getElementById("btn-decline");
   const container = document.querySelector(".container");
-  // Em ambiente local de desenvolvimento (Docker), altere para: "http://localhost:8001"
-  const API_ENDPOINT = "https://phishio.duckdns.org";
 
   btnAgree.addEventListener("click", async (e) => {
     e.preventDefault();
-    
+
     btnAgree.disabled = true;
     const originalText = btnAgree.innerHTML;
     btnAgree.innerHTML = "Processando...";
 
     try {
-      const response = await fetch(`${API_ENDPOINT}/registrar_consentimento`, {
+      const apiEndpoint = await getApiEndpoint();
+      const response = await fetch(`${apiEndpoint}/registrar_consentimento`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -53,7 +69,9 @@ document.addEventListener("DOMContentLoaded", () => {
       console.error("Erro na comunicação com a API de consentimento:", error);
       btnAgree.disabled = false;
       btnAgree.innerHTML = originalText;
-      alert("Erro ao registrar consentimento no banco de dados. A API pode estar indisponível.");
+      alert(
+        "Erro ao registrar consentimento no servidor (API/MongoDB). Verifique se o backend está ativo.",
+      );
     }
   });
 
