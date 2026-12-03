@@ -79,10 +79,10 @@ Phishio/
 | Método | Rota | Descrição |
 | :--- | :--- | :--- |
 | `GET` | `/` | Status do serviço e conectividade com o MongoDB |
-| `POST` | `/check_url` | Análise híbrida de URL/DOM (Cache + `UrlAnalyzer` + TF-IDF) com `url_score` e `reasons` |
-| `POST` | `/reportar_url` | Registra voto colaborativo (`1` ou `-1`) e geolocalização por IP |
-| `POST` | `/registrar_consentimento` | Registra aceite dos termos LGPD com hash de IP |
-| `GET` | `/docs` | Documentação interativa Swagger (OpenAPI) |
+| `POST` | `/check_url` | Análise híbrida de URL/DOM (Cache + `UrlAnalyzer` + TF-IDF) com `url_score` e `reasons` *(protegida por `X-API-Key` quando `PHISHIO_API_KEY` está definida)* |
+| `POST` | `/reportar_url` | Registra voto colaborativo (`1` ou `-1`) e geolocalização por IP *(protegida por `X-API-Key` + rate limit)* |
+| `POST` | `/registrar_consentimento` | Registra aceite dos termos LGPD com hash de IP e salt secreto *(protegida por `X-API-Key` + rate limit)* |
+| `GET` | `/docs` | Documentação interativa Swagger (OpenAPI) — **ativa apenas em `development`** (`EXPOSE_DOCS=false` em produção) |
 
 ---
 
@@ -90,7 +90,7 @@ Phishio/
 
 ### 1. Via Docker Compose (Recomendado — Linux / WSL2)
 
-> **Pré-requisitos:** crie os arquivos `.env.dev` / `.env.prod` (com `MONGO_URI`) e garanta os artefatos de índice/GeoIP em `data/dev/` ou `data/prod/`.
+> **Pré-requisitos:** copie [`.env.example`](.env.example) para `.env.dev` / `.env.prod` (definindo `MONGO_URI`, `PHISHIO_API_KEY` e `LGPD_IP_SALT`) e garanta os artefatos de índice/GeoIP em `data/dev/` ou `data/prod/`. Em CI/CD, esses segredos também podem ser fornecidos pelas **GitHub Secrets**.
 
 ```bash
 # Ambiente de Desenvolvimento (API na porta 8001, MongoDB na 27018)
@@ -128,12 +128,14 @@ node --test tests/test_extension.mjs
 ## Instalação da Extensão no Google Chrome
 
 1. **Obtenha os arquivos:** baixe a *Release* mais recente (ou clone este repositório).
-2. **Habilite o Modo do Desenvolvedor:**
+2. **Gere a configuração local (opcional para uso remoto/autenticado):**
+   * Execute `python scripts/generate_extension_config.py --env-file .env.prod` (ou copie [`extension/config.local.example.js`](extension/config.local.example.js) para `extension/config.local.js`, ignorado pelo Git) informando seu endpoint HTTPS e a `PHISHIO_API_KEY`.
+3. **Habilite o Modo do Desenvolvedor:**
    * Acesse `chrome://extensions` no Google Chrome.
    * Ative a chave **"Modo do desenvolvedor"** no canto superior direito.
-3. **Carregue a Extensão:**
+4. **Carregue a Extensão:**
    * Clique em **"Carregar sem compactação"** e selecione a pasta `extension/`.
-   * *(Opcional para testes locais)*: ajuste a constante `API_ENDPOINT` em `extension/background.js` e `extension/welcome.js` para `http://localhost:8001` (Dev) ou `http://localhost:8000` (Prod).
+   * *(Opcional para testes locais sem alterar código-fonte)*: no DevTools do *Service Worker* (`background.js`), sobrescreva `chrome.storage.local.set({ apiEndpoint: "http://localhost:8001" })`.
 
 ---
 

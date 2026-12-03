@@ -6,7 +6,22 @@ Todas as mudanças notáveis deste projeto são documentadas neste arquivo, segu
 
 ---
 
-## [Não Lançado]
+### 2026-12-03 — Blindagem de Segurança, Externalização de Credenciais e Sanitização Documental
+
+#### Adicionado
+- **Módulo de segurança e middlewares ASGI (`runtime/core/Security.py`, `runtime/main.py`):**
+  - Autenticação via `X-API-Key` (`PHISHIO_API_KEY` com comparação em tempo constante `hmac.compare_digest` e *fail-closed* em produção), controle de taxa em janela deslizante (`InMemoryRateLimiter`: 60 req/min em `/check_url` e 10 req/min em `/reportar_url` e `/registrar_consentimento`), limite de tamanho de corpo HTTP (`RequestSizeLimitMiddleware` com teto de 1 MB / HTTP `413`) + limites Pydantic (`max_length`) e cabeçalhos defensivos (`SecurityHeadersMiddleware`).
+  - Desabilitação automática de `/docs`, `/redoc` e `/openapi.json` em produção (`EXPOSE_DOCS=false`), mascaramento de credenciais de `MONGO_URI` em logs (`mask_mongo_uri`) e externalização de `LGPD_IP_SALT`, `TRUSTED_PROXIES`, `ALLOWED_ORIGINS` e `ALLOW_ALL_CHROME_EXTENSIONS`.
+- **Separação de segredos na extensão e automação (`extension/config.local.example.js`, `scripts/generate_extension_config.py`, `.env.example`):**
+  - Criado `.env.example` documentando variáveis e *secrets*, template `extension/config.local.example.js` e gerador `scripts/generate_extension_config.py` para produzir `extension/config.local.js` (ignorado no `.gitignore` e `.dockerignore`), além de `PhishioConfig.getApiKey()` e `PhishioConfig.buildHeaders()` em `extension/config.js` / `extension/background.js`.
+- **Injeção via GitHub Secrets e isolamento de portas (`.github/workflows/pipeline.yml`, `docker-compose.prod.yml`, `docker-compose.dev.yml`):**
+  - Portas de API e MongoDB restringidas ao loopback `127.0.0.1` e workflow atualizado para gerar `.env.prod` (`chmod 600`) e `extension/config.local.js` a partir de GitHub Secrets sem expor credenciais no repositório público.
+
+#### Alterado
+- **Sanitização dos arquivos Markdown (`README.md`, `docs/CICD_E_INFRAESTRUTURA.md`, `docs/EXTENSAO_FRONTEND_UX.md`, `docs/FUNCIONAMENTO_EXTENSAO.md`):**
+  - Removidos hostnames/subdomínios pessoais do Tailscale Funnel e usuário de sistema operacional da documentação pública, substituídos por placeholders e instruções seguras de configuração.
+
+---
 
 ### 2026-12-02 — Integração Híbrida do `UrlAnalyzer`, Correções de Runtime e Compatibilidade Python 3.14+
 

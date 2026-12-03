@@ -16,14 +16,15 @@ O repositório possui uma esteira completa configurada em [`.github/workflows/pi
 │ ETAPA 1 — GitHub Actions (Nuvem: ubuntu-latest)          │
 │  • Instala dependências enxutas (requirements.runtime)   │
 │  • Baixa recursos do NLTK (stopwords, punkt, punkt_tab)  │
-│  • Executa os 57 testes com mock_mongo e dados sintéticos│
+│  • Executa suíte pytest (mock_mongo) + testes Node.js    │
 └────────────────────┬─────────────────────────────────────┘
                      │  Passou 100%?
                      ▼
 ┌──────────────────────────────────────────────────────────┐
 │ ETAPA 2 — Deploy no Servidor Local (Self-Hosted Runner)  │
-│  • Sincroniza ~/projetos/phishio com origin/main         │
-│  • Valida presença do .env.prod                          │
+│  • Sincroniza $DEPLOY_DIR com origin/main                │
+│  • Injeta GitHub Secrets em .env.prod (chmod 600) e      │
+│    gera extension/config.local.js (quando configurado)   │
 │  • Constrói imagem da API antes de reiniciar (build)     │
 │  • Atualiza contêineres (up -d --remove-orphans)         │
 └────────────────────┬─────────────────────────────────────┘
@@ -47,8 +48,8 @@ O servidor executa dois ambientes completamente isolados na mesma máquina via D
 | Aspecto | Ambiente de Desenvolvimento (`Dev`) | Ambiente de Produção (`Prod`) |
 | :--- | :--- | :--- |
 | **Arquivo Compose** | [`docker-compose.dev.yml`](../docker-compose.dev.yml) | [`docker-compose.prod.yml`](../docker-compose.prod.yml) |
-| **Contêiner da API** | `phishio-api-dev` (porta **`8001`**) | `phishio-api-prod` (porta **`8000`**) |
-| **Contêiner MongoDB** | `phishio-mongo-dev` (porta **`27018`**) | `phishio-mongo-prod` (porta **`27017`**) |
+| **Contêiner da API** | `phishio-api-dev` (`127.0.0.1:8001`) | `phishio-api-prod` (`127.0.0.1:8000`) |
+| **Contêiner MongoDB** | `phishio-mongo-dev` (`127.0.0.1:27018`) | `phishio-mongo-prod` (`127.0.0.1:27017`) |
 | **Cache WiredTiger** | `0.5` GB | `1.0` GB |
 | **Volume do Banco** | `mongo_data_dev` (*named volume*) | `mongo_data_prod` (*named volume*) |
 | **Volume de Dados/Código** | `.:/app` (hot-reload) + `./data/dev:/app/data` | `./data/prod:/app/data` |
@@ -62,22 +63,26 @@ O servidor executa dois ambientes completamente isolados na mesma máquina via D
 ## 3. Detalhamento das Etapas do Pipeline
 
 ### Etapa 1 — Testes e Validação (`testes-e-validacao`)
-- Executa em máquina efêmera `ubuntu-latest` no GitHub, utilizando Python `3.12` com cache de `pip` vinculado a [`requirements.runtime.txt`](../requirements.runtime.txt).
-- **Por que usar `requirements.runtime.txt` no CI?** Todos os 57 testes da suíte (`pytest tests/ -v`) dependem apenas das bibliotecas de execução da API (`fastapi`, `motor`, `nltk`, `geoip2`, `ijson`, etc.) mais os pacotes do `pytest`. Isso evita instalar bibliotecas pesadas usadas apenas em scripts offline de manutenção (`scikit-learn`, `pandas`, `matplotlib`, `locust`), acelerando o CI e validando exatamente o mesmo conjunto de dependências que vai para a imagem Docker.
+- Executa em máquina efêmera `ubuntu-latest` no GitHub, utilizando Python `3.12` com cache de `pip` vinculado a [`requirements.runtime.txt`](../requirements.runtime.txt), além da suíte da extensão em Node.js (`node --test tests/test_extension.mjs`).
+- A suíte Python exige cobertura mínima de **75%** (`pytest tests/ -v --cov-fail-under=75`) via `pytest-cov` já configurado em [`pytest.ini`](../pytest.ini), impedindo regressões não testadas.
+- **Por que usar `requirements.runtime.txt` no CI?** Toda a suíte Python (`pytest tests/ -v`) depende apenas das bibliotecas de execução da API (`fastapi`, `motor`, `nltk`, `geoip2`, `ijson`, etc.) mais os pacotes do `pytest`. Isso evita instalar bibliotecas pesadas usadas apenas em scripts offline de manutenção (`scikit-learn`, `pandas`, `matplotlib`, `locust`), acelerando o CI e validando exatamente o mesmo conjunto de dependências que vai para a imagem Docker.
 - **Como os testes rodam sem MongoDB nem os 13 GB de `data/`?** O [`tests/conftest.py`](../tests/conftest.py) injeta automaticamente a fixture `mock_mongo` (`autouse=True`) e gera artefatos sintéticos mínimos (`document_map.json`, `norms.json`, `idf_warm.db`, `postings.bin`) em diretório temporário quando `data/` não existe.
 
 ### Etapa 2 — Deploy Automatizado (`deploy-producao-local`)
-Executada apenas se `testes-e-validacao` concluir com sucesso (`needs: [testes-e-validacao]`), diretamente no servidor Linux/WSL marcado com `runs-on: self-hosted`:
+Executada apenas se `testes-e-validacao` concluir com sucesso (`needs: [testes-e-validacao]`), diretamente no servidor Linux/WSL marcado com `runs-on: self-hosted`, com serialização via `concurrency` (`group: phishio-deploy-prod-local`, `cancel-in-progress: false`) para evitar disputas entre deploys em *pushes* consecutivos sem abortar um deploy já em andamento:
 
 1. **Sincronização limpa com o repositório:**
    ```bash
-   cd ~/projetos/phishio
+   DEPLOY_DIR="${SECRET_DEPLOY_DIR:-$HOME/projetos/phishio}"
+   cd "$DEPLOY_DIR"
    git fetch origin main
    git checkout main
    git reset --hard origin/main
    ```
-   Em vez de `git pull`, o pipeline usa `fetch` + `reset --hard` para evitar travamentos caso alguém tenha alterado alguma permissão ou arquivo rastreado localmente — **sem tocar** nos arquivos ignorados (`.env.prod` e `data/prod/`).
-2. **Checagem de pré-requisito:** aborta imediatamente se `.env.prod` não existir em `~/projetos/phishio`.
+   Em vez de `git pull`, o pipeline usa `fetch` + `reset --hard` para evitar travamentos no servidor — **sem tocar** nos arquivos ignorados (`.env.prod` e `data/prod/`). Antes do reset, o script emite um aviso caso existam arquivos rastreados modificados localmente; por isso, **nunca edite arquivos versionados diretamente em `$DEPLOY_DIR`** (faça commit e push pelo fluxo normal).
+2. **Materialização de segredos e checagem de pré-requisitos:**
+   - Quando as **GitHub Secrets obrigatórias** (`MONGO_URI`, `PHISHIO_API_KEY` e `LGPD_IP_SALT`) estão configuradas no repositório, o job grava `.env.prod` em subshell restrito (`umask 077`, arquivo temporário com `trap 'rm -f "$TMP_ENV"' EXIT`, `chmod 600` e substituição atômica via `mv`, garantindo que nenhum temporário `.env.prod.tmp.*` sobreviva em caso de erro). Quando `PHISHIO_API_ENDPOINT` também está definido, gera `extension/config.local.js` via `scripts/generate_extension_config.py`.
+   - Caso as GitHub Secrets ainda não estejam configuradas, o workflow valida o `.env.prod` local via `python3 scripts/generate_extension_config.py --env-file .env.prod --validate-prod-env` (rejeitando chaves ausentes ou valores de placeholder e tratando aspas/CRLF) e regenera `extension/config.local.js` quando `PHISHIO_API_ENDPOINT` estiver preenchido.
 3. **Estratégia *Build Before Up*:**
    ```bash
    docker compose -f docker-compose.prod.yml build api-prod
@@ -99,18 +104,19 @@ Logo após o `up -d`, o próprio pipeline valida se a aplicação subiu íntegra
    - Somente após confirmar API saudável e contêineres ativos, executa:
      ```bash
      docker image prune -f
-     docker builder prune -f
+     docker builder prune -f --filter "until=168h"
      docker images
      ```
-   - Isso remove imagens antigas órfãs (*dangling*) e caches obsoletos de build, evitando que o disco do servidor cresça indefinidamente após múltiplos deploys.
+   - Isso remove imagens antigas órfãs (*dangling*) imediatamente e limpa apenas caches de build com mais de 7 dias (`168h`), evitando consumo desnecessário de disco sem perder camadas recentes de build (como pacotes do `pip`).
 
 ---
 
 ## 4. Decisões Arquiteturais e Insights Técnicos
 
-### 4.1. Por que *Self-Hosted Runner* (Modelo *Outbound-Only*)?
-- Em vez de expor portas SSH/HTTP no roteador ou armazenar chaves privadas nas *Secrets* do GitHub para um servidor externo invadir a rede local, o **GitHub Actions Runner** roda dentro do servidor Linux/WSL estabelecendo apenas conexões de saída (HTTPS na porta `443`) com o GitHub.
-- Resultado: **zero portas de entrada abertas** na rede local e **zero secrets de infraestrutura** armazenadas no repositório.
+### 4.1. Por que *Self-Hosted Runner* (Modelo *Outbound-Only*) e Cuidados em Repositório Público?
+- Em vez de expor portas SSH/HTTP no roteador ou armazenar chaves privadas de SSH nas *Secrets* do GitHub para um servidor externo invadir a rede local, o **GitHub Actions Runner** roda dentro do servidor Linux/WSL estabelecendo apenas conexões de saída (HTTPS na porta `443`) com o GitHub.
+- Os serviços Docker ficam vinculados exclusivamente a `127.0.0.1` (`docker-compose.prod.yml` e `docker-compose.dev.yml`), impedindo acesso direto ao MongoDB (`27017`/`27018`) pela rede local ou interfaces externas enquanto apenas a porta `8000` é publicada via proxy HTTPS.
+- **Regra crítica para repositório público:** o gatilho em [`.github/workflows/pipeline.yml`](../.github/workflows/pipeline.yml) é restrito a `push` na branch `main` e `workflow_dispatch`. **Nunca** habilite `pull_request` ou `pull_request_target` no job `self-hosted` enquanto o repositório for público, pois isso permitiria execução de código não confiável no servidor local.
 
 ### 4.2. Por que a Imagem Docker é Enxuta (`~2 KB` de contexto)?
 - Anteriormente, o `Dockerfile` executava `COPY . .` sem ignorar `data/`, fazendo o Docker empacotar **13,92 GB** a cada build (~6 minutos).
@@ -136,9 +142,11 @@ Caso precise configurar o servidor em uma nova máquina Linux ou reinstalar o WS
    ```
 2. **Repositório clonado em `~/projetos/phishio`:**
    - Confirmar que `git fetch origin main` funciona sem pedir credenciais interativas (repositório público via HTTPS ou chave SSH/credential store configurada).
-3. **Arquivos locais obrigatórios fora do Git:**
-   - Criar `~/projetos/phishio/.env.prod` contendo `MONGO_URI=mongodb://mongo-prod:27017/phishio_prod` (e demais variáveis de produção).
-   - Popular `~/projetos/phishio/data/prod/` com os artefatos de busca e GeoIP (`document_map.json`, `norms.json`, `idf_warm.db`, `postings.bin`, `GeoLite2-City.mmdb`).
+3. **Arquivos locais e GitHub Secrets obrigatórios (fora do Git):**
+   - Use [`.env.example`](../.env.example) como referência para criar `.env.prod` localmente ou cadastre as variáveis em **Settings → Secrets and variables → Actions** no GitHub:
+     - **Obrigatórias:** `MONGO_URI`, `PHISHIO_API_KEY`, `LGPD_IP_SALT`.
+     - **Recomendadas / Opcionais:** `PHISHIO_API_ENDPOINT`, `TRUSTED_PROXIES`, `ALLOWED_ORIGINS`, `ALLOW_ALL_CHROME_EXTENSIONS`, `DEPLOY_DIR`.
+   - Popular `data/prod/` com os artefatos de busca e GeoIP (`document_map.json`, `norms.json`, `idf_warm.db`, `postings.bin`, `GeoLite2-City.mmdb`).
 4. **GitHub Actions Self-Hosted Runner instalado como serviço (`systemd`):**
    - Seguir **Settings → Actions → Runners → New self-hosted runner** no GitHub, instalar dependências (`sudo ./bin/installdependencies.sh` ou `libicu-dev`), registrar com `./config.sh`, instalar e iniciar o serviço:
      ```bash
@@ -154,7 +162,7 @@ Caso precise configurar o servidor em uma nova máquina Linux ou reinstalar o WS
 | Sintoma no Pipeline / Servidor | Causa Provável | Como Resolver |
 | :--- | :--- | :--- |
 | Job `deploy-producao-local` fica em *Queued* indefinidamente | Serviço do runner parado ou WSL desligado | No WSL: `cd ~/actions-runner && sudo ./svc.sh status` e `sudo ./svc.sh start`. |
-| `permission denied while trying to connect to docker.sock` | Usuário do serviço `systemd` não está ativo no grupo `docker` | Rodar `sudo usermod -aG docker lucas`, reiniciar o WSL (`wsl --shutdown`) e reiniciar o serviço do runner. |
-| `[ERRO] .env.prod não encontrado em ~/projetos/phishio` | Arquivo `.env.prod` não foi criado no diretório oficial do servidor | Criar `~/projetos/phishio/.env.prod` com as variáveis de produção (especialmente `MONGO_URI`). |
+| `permission denied while trying to connect to docker.sock` | Usuário do serviço `systemd` não está ativo no grupo `docker` | Rodar `sudo usermod -aG docker <SEU_USUARIO>`, reiniciar o WSL (`wsl --shutdown`) e reiniciar o serviço do runner. |
+| `[ERRO] .env.prod não encontrado` ou variável obrigatória ausente | Faltam as GitHub Secrets ou o `.env.prod` no servidor | Cadastrar `MONGO_URI`, `PHISHIO_API_KEY` e `LGPD_IP_SALT` nas GitHub Secrets ou preencher `.env.prod` a partir de `.env.example`. |
 | Timeout no healthcheck (`http://localhost:8000/`) | Falta algum artefato em `data/prod/` impedindo `SearchEngine()` de iniciar, ou porta `8000` ocupada | Verificar os últimos 50 logs impressos pelo próprio pipeline ou rodar `docker logs phishio-api-prod` no servidor. |
 | Falha no `git fetch origin main` durante o deploy | Repositório privado sem credencial salva no usuário do runner | Configurar chave SSH ou Git Credential Store em `~/projetos/phishio` para o usuário do runner. |
