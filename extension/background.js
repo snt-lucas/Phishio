@@ -1,5 +1,10 @@
 /** Script de background (Service Worker) atuando como API Gateway único para comunicação com a API (FastAPI + MongoDB). */
 if (typeof importScripts === "function") {
+  try {
+    importScripts("config.local.js");
+  } catch (_err) {
+    // Opcional: config.local.js (gitignored) só existe quando gerado localmente/.env
+  }
   importScripts("config.js");
 }
 
@@ -84,9 +89,10 @@ async function verificarRapida(url, tabId, sendResponse) {
   setAnalizandoStatus(tabId);
   try {
     const apiEndpoint = await PhishioConfig.getApiEndpoint();
+    const headers = await PhishioConfig.buildHeaders();
     const response = await fetch(`${apiEndpoint}/check_url`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify({ url }),
     });
     if (!response.ok) {
@@ -132,9 +138,10 @@ async function processarAnaliseCompleta(dados, tabId) {
 
   try {
     const apiEndpoint = await PhishioConfig.getApiEndpoint();
+    const headers = await PhishioConfig.buildHeaders();
     const response = await fetch(`${apiEndpoint}/check_url`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify(dados),
       signal: controller.signal,
     });
@@ -167,9 +174,10 @@ async function processarAnaliseCompleta(dados, tabId) {
 async function registrarConsentimentoNaAPI(versaoTermos, userAgent) {
   try {
     const apiEndpoint = await PhishioConfig.getApiEndpoint();
+    const headers = await PhishioConfig.buildHeaders();
     const response = await fetch(`${apiEndpoint}/registrar_consentimento`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify({
         versao_termos: versaoTermos || PhishioConfig.TERMS_VERSION,
         user_agent: userAgent || "Desconhecido",
@@ -212,9 +220,10 @@ function setAnalizandoStatus(tabId) {
 async function enviarReporteParaAPI(url, vote) {
   try {
     const apiEndpoint = await PhishioConfig.getApiEndpoint();
+    const headers = await PhishioConfig.buildHeaders();
     const response = await fetch(`${apiEndpoint}/reportar_url`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify({ url, voto: vote }),
     });
     return response.ok;
