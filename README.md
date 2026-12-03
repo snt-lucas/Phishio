@@ -52,7 +52,7 @@ Extensão Chrome (Manifest V3)
   * **Onboarding LGPD e Reporte:** coleta de consentimento (`welcome.html`) e envio de votos colaborativos para a base comunitária.
 * **Infraestrutura e CI/CD:**
   * Ambientes isolados via Docker Compose: **Dev** (`docker-compose.dev.yml`, portas `8001` / `27018`) e **Prod** (`docker-compose.prod.yml`, portas `8000` / `27017`) com *named volumes* para o MongoDB.
-  * Esteira automatizada em [`.github/workflows/pipeline.yml`](.github/workflows/pipeline.yml): executa a suíte de **57 testes** no GitHub Actions (`ubuntu-latest`) e realiza o deploy automático na máquina local via **Self-Hosted Runner**.
+  * Esteira automatizada em [`.github/workflows/pipeline.yml`](.github/workflows/pipeline.yml): executa a suíte de **83 testes Python (`pytest`)** e os **testes da extensão (`node --test`)** no GitHub Actions (`ubuntu-latest`) e realiza o deploy automático na máquina local via **Self-Hosted Runner**.
 
 ---
 
@@ -62,8 +62,8 @@ Extensão Chrome (Manifest V3)
 Phishio/
 ├── runtime/                 # API FastAPI e motores analíticos (core/)
 ├── extension/               # Extensão Chrome Manifest V3
-├── tests/                   # Suíte pytest (57 testes unitários, integração, segurança e blackbox)
-├── docs/                    # Documentação técnica (ANALISE_SINAIS_URL.md, CICD_E_INFRAESTRUTURA.md)
+├── tests/                   # Suíte automatizada (83 testes pytest + 6 suítes JS da extensão)
+├── docs/                    # Documentação técnica (ANALISE_SINAIS_URL.md, CICD_E_INFRAESTRUTURA.md, EXTENSAO_FRONTEND_UX.md)
 ├── .github/workflows/       # Pipeline de CI/CD (pipeline.yml)
 ├── Dockerfile               # Imagem enxuta de runtime (requirements.runtime.txt)
 ├── docker-compose.dev.yml   # Ambiente de desenvolvimento (API 8001 + Mongo 27018)
@@ -120,6 +120,7 @@ Para executar os testes automatizados (o `conftest.py` usa `mock_mongo` e gera d
 
 ```bash
 PYTHONPATH=.:./runtime pytest tests/ -v
+node --test tests/test_extension.mjs
 ```
 
 ---
@@ -141,6 +142,7 @@ PYTHONPATH=.:./runtime pytest tests/ -v
 * [`CHANGELOG.md`](CHANGELOG.md) — Histórico completo das alterações, motivos técnicos e impactos no sistema.
 * [`docs/ANALISE_SINAIS_URL.md`](docs/ANALISE_SINAIS_URL.md) — Arquitetura, catálogo de sinais e integração híbrida do `UrlAnalyzer`.
 * [`docs/CICD_E_INFRAESTRUTURA.md`](docs/CICD_E_INFRAESTRUTURA.md) — Guia técnico do pipeline CI/CD, deploy automatizado via Self-Hosted Runner, healthcheck pós-deploy e *runbook* do servidor.
+* [`docs/EXTENSAO_FRONTEND_UX.md`](docs/EXTENSAO_FRONTEND_UX.md) — Arquitetura da extensão Manifest V3, experiência do usuário (UX/UI), explicabilidade (XAI) e estratégia de testes.
 
 ---
 
