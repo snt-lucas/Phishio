@@ -63,7 +63,7 @@ Phishio/
 ├── runtime/                 # API FastAPI e motores analíticos (core/)
 ├── extension/               # Extensão Chrome Manifest V3
 ├── tests/                   # Suíte automatizada (83 testes pytest + 6 suítes JS da extensão)
-├── docs/                    # Documentação técnica (ANALISE_SINAIS_URL.md, CICD_E_INFRAESTRUTURA.md, EXTENSAO_FRONTEND_UX.md)
+├── docs/                    # Documentação técnica (ANALISE_SINAIS_URL.md, CICD_E_INFRAESTRUTURA.md, EXTENSAO_FRONTEND_UX.md, FUNCIONAMENTO_EXTENSAO.md)
 ├── .github/workflows/       # Pipeline de CI/CD (pipeline.yml)
 ├── Dockerfile               # Imagem enxuta de runtime (requirements.runtime.txt)
 ├── docker-compose.dev.yml   # Ambiente de desenvolvimento (API 8001 + Mongo 27018)
@@ -143,6 +143,7 @@ node --test tests/test_extension.mjs
 * [`docs/ANALISE_SINAIS_URL.md`](docs/ANALISE_SINAIS_URL.md) — Arquitetura, catálogo de sinais e integração híbrida do `UrlAnalyzer`.
 * [`docs/CICD_E_INFRAESTRUTURA.md`](docs/CICD_E_INFRAESTRUTURA.md) — Guia técnico do pipeline CI/CD, deploy automatizado via Self-Hosted Runner, healthcheck pós-deploy e *runbook* do servidor.
 * [`docs/EXTENSAO_FRONTEND_UX.md`](docs/EXTENSAO_FRONTEND_UX.md) — Arquitetura da extensão Manifest V3, experiência do usuário (UX/UI), explicabilidade (XAI) e estratégia de testes.
+* [`docs/FUNCIONAMENTO_EXTENSAO.md`](docs/FUNCIONAMENTO_EXTENSAO.md) — Guia bem-humorado de funcionamento prático da extensão, Tailscale Funnel (`prod` vs. `dev`) e condições de disponibilidade do servidor.
 
 ---
 
