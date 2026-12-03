@@ -22,9 +22,6 @@ from core.GeoLocator import get_location_by_ip
 from core.SearchEngine import SearchEngine
 from core.UrlAnalyzer import default_url_analyzer
 
-if sys.platform == "win32":
-    asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
-
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s | %(levelname)-8s | %(name)s | %(message)s",
