@@ -17,7 +17,7 @@ Por conta disso, a extensão depende de um alinhamento planetário de **quatro p
 3. **O Tailscale precisa estar conectado:** a máquina precisa estar autenticada na rede da Tailscale para manter o túnel de pé.
 4. **O Tailscale Funnel precisa estar ativo em segundo plano:** sem o Funnel direcionando o tráfego público HTTPS para a porta local `8000`, ninguém de fora (e nem a própria extensão apontando para o domínio `.ts.net`) alcança o backend.
 
-**Resumo da ópera:** se o escudo da extensão ficar só piscando e desistir, ou se a tela de aceite LGPD reclamar que a API está indisponível, não significa necessariamente que um meteoro atingiu o código — muitas vezes o "data center" só foi almoçar com a tampa fechada ou o servidor ainda precisa ser ligado.
+**Resumo da ópera:** se o escudo da extensão ficar só cinza, ou se a tela de aceite LGPD reclamar que a API está indisponível, não significa necessariamente que um meteoro atingiu o código — muitas vezes o "data center" só foi almoçar com a tampa fechada ou o servidor ainda precisa ser ligado.
 
 *(Observação de degradação graciosa: quando a API não responde no handshake inicial, a extensão limpa o badge e evita ficar tentando empurrar o DOM da página pela rede à toa, mantendo sua navegação normal sem travar o Chrome.)*
 
@@ -25,7 +25,7 @@ Por conta disso, a extensão depende de um alinhamento planetário de **quatro p
 
 ## 2. Como mantemos Produção (`8000`) e Desenvolvimento (`8001`) sem guerra civil
 
-No Phishio, produção e desenvolvimento dividem o mesmo notebook, mas nunca a mesma cama. Os dois ambientes são isolados em portas, contêineres, bancos e pastas distintas no Docker Compose:
+No Phishio, produção e desenvolvimento dividem a mesma casa, mas nunca o mesmo quarto. Os dois ambientes são isolados em portas, contêineres, bancos e pastas distintas no Docker Compose:
 
 | Ambiente | Porta da API | Porta do MongoDB | Dados e Variáveis | Onde responde |
 | :--- | :--- | :--- | :--- | :--- |
@@ -40,7 +40,7 @@ A regra de ouro para manter conflito zero é simples: **o Tailscale Funnel perte
    ```bash
    tailscale funnel --bg 8000
    ```
-   **Como confirmar:** rode `tailscale funnel status` e verifique se `https://desktop-3g6tb06.tail6d66e2.ts.net` aponta exclusivamente para `127.0.0.1:8000`, sem qualquer menção à porta `8001`.
+   **Como confirmar:** rode `tailscale funnel status` e verifique se `https://desktop-3g6tb06.tail6d66e2.ts.net` aponta exclusivamente para `***.*.*.*:8000`, sem qualquer menção à porta `8001`.
 
 2. **Subir o ambiente de desenvolvimento isolado (`8001`):**
    ```bash
@@ -84,3 +84,4 @@ Rodar um servidor de produção no próprio notebook é libertador para o bolso 
   Seu notebook (e a ventoinha dele) agradecem pela economia de RAM e CPU.
 * **Limites do hardware sob carga:** como os contêineres compartilham os recursos do WSL/Docker da mesma máquina, picos simultâneos de requisições pesadas (análise vetorial de DOMs grandes) competem diretamente com tudo o que você estiver fazendo no computador e podem aumentar o tempo de resposta.
 * **Responsabilidade na exposição pública:** o Tailscale Funnel coloca a porta `8000` diretamente na internet pública sob HTTPS. Garanta que apenas a API de produção (`phishio-api-prod`) esteja escutando ali, que as variáveis sensíveis permaneçam fora do Git e que nenhuma rota administrativa fique exposta sem proteção.
+* **A pasta `data/` não vem de brinde:** mesmo que um desenvolvedor baixe o repositório para subir sua própria instância da extensão e do backend em casa, ele precisará dos artefatos binários de índice e geolocalização dentro da pasta `data/` (`document_map.json`, `norms.json`, `idf_warm.db`, `postings.bin` e `GeoLite2-City.mmdb`). Boa sorte construindo essa pasta do zero — como este repositório ainda é público no GitHub, infelizmente não podemos entregar todo o ouro de bandeja.
