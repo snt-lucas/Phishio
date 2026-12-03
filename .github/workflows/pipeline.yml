@@ -3,6 +3,10 @@ name: Phishio CI/CD Pipeline Local
 on:
   push:
     branches: ["main"]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "LICENSE"
   workflow_dispatch:
 
 jobs:
@@ -12,9 +16,47 @@ jobs:
   testes-e-validacao:
     name: Testar Código e Integridade
     runs-on: ubuntu-latest
+    outputs:
+      needs_deploy: ${{ steps.detect-changes.outputs.needs_deploy }}
     steps:
       - name: Baixar Código
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detectar Arquivos que Exigem Rebuild/Deploy
+        id: detect-changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.sha }}
+        run: |
+          DEPLOY_PATTERN='^(runtime/|Dockerfile$|\.dockerignore$|requirements\.runtime\.txt$|docker-compose\.prod\.yml$|\.github/workflows/pipeline\.yml$|scripts/generate_extension_config\.py$)'
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "[INFO] Disparo manual (workflow_dispatch): rebuild/deploy habilitado."
+            echo "needs_deploy=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ -z "$BEFORE_SHA" ] || [ "$BEFORE_SHA" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+            echo "[INFO] Commit anterior indisponível (force push ou primeiro commit): rebuild/deploy habilitado."
+            echo "needs_deploy=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          CHANGED_FILES=$(git diff --name-only "$BEFORE_SHA" "$AFTER_SHA")
+          echo "Arquivos alterados neste push:"
+          echo "$CHANGED_FILES"
+
+          MATCHED_FILES=$(printf '%s\n' "$CHANGED_FILES" | grep -E "$DEPLOY_PATTERN" || true)
+          if [ -n "$MATCHED_FILES" ]; then
+            echo "[INFO] Arquivos de runtime/infra alterados — rebuild/deploy necessário:"
+            echo "$MATCHED_FILES"
+            echo "needs_deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "[INFO] Apenas documentação/testes/extensão alterados — rebuild e recriação do contêiner serão ignorados."
+            echo "needs_deploy=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Configurar Python
         uses: actions/setup-python@v5
@@ -40,6 +82,7 @@ jobs:
   deploy-producao-local:
     name: Atualizar Instância de Produção Local
     needs: [testes-e-validacao]
+    if: ${{ success() && (github.event_name == 'workflow_dispatch' || needs.testes-e-validacao.outputs.needs_deploy == 'true') }}
     runs-on: self-hosted
     concurrency:
       group: phishio-deploy-prod-local
