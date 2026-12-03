@@ -64,7 +64,6 @@ Phishio/
 ├── extension/               # Extensão Chrome Manifest V3
 ├── tests/                   # Suíte pytest (57 testes unitários, integração, segurança e blackbox)
 ├── docs/                    # Documentação técnica (ANALISE_SINAIS_URL.md, CICD_E_INFRAESTRUTURA.md)
-├── maintenance/             # Scripts de coleta, preparação de índice e análise
 ├── .github/workflows/       # Pipeline de CI/CD (pipeline.yml)
 ├── Dockerfile               # Imagem enxuta de runtime (requirements.runtime.txt)
 ├── docker-compose.dev.yml   # Ambiente de desenvolvimento (API 8001 + Mongo 27018)
