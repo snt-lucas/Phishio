@@ -9,12 +9,12 @@ logger = getLogger('ColetorLogger')
 
 try:
     nltk.data.find('corpora/stopwords')
-except nltk.downloader.DownloadError:
+except LookupError:
     nltk.download('stopwords', quiet=True)
 
 try:
     nltk.data.find('tokenizers/punkt')
-except nltk.downloader.DownloadError:
+except LookupError:
     nltk.download('punkt', quiet=True)
 
 STOPWORDS = set(nltk.corpus.stopwords.words('portuguese')) | {"http", "https", "www", "com", "br", "net", "org", "gov", "edu"}
