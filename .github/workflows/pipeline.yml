@@ -28,7 +28,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.runtime.txt pytest httpx pytest-cov pytest-asyncio
           python -m nltk.downloader -q stopwords punkt punkt_tab
-          PYTHONPATH=.:./runtime pytest tests/ -v
+          PYTHONPATH=.:./runtime pytest tests/ -v --cov-fail-under=75
 
       - name: Testar Extensão (Fluxos e UX/UI)
         run: node --test tests/test_extension.mjs
@@ -41,15 +41,95 @@ jobs:
     name: Atualizar Instância de Produção Local
     needs: [testes-e-validacao]
     runs-on: self-hosted
+    concurrency:
+      group: phishio-deploy-prod-local
+      cancel-in-progress: false
     steps:
       - name: Fazer Deploy na Produção Local
+        env:
+          SECRET_DEPLOY_DIR: ${{ secrets.DEPLOY_DIR }}
+          SECRET_MONGO_URI: ${{ secrets.MONGO_URI }}
+          SECRET_PHISHIO_API_KEY: ${{ secrets.PHISHIO_API_KEY }}
+          SECRET_LGPD_IP_SALT: ${{ secrets.LGPD_IP_SALT }}
+          SECRET_TRUSTED_PROXIES: ${{ secrets.TRUSTED_PROXIES }}
+          SECRET_ALLOWED_ORIGINS: ${{ secrets.ALLOWED_ORIGINS }}
+          SECRET_ALLOW_ALL_CHROME_EXTENSIONS: ${{ secrets.ALLOW_ALL_CHROME_EXTENSIONS }}
+          SECRET_PHISHIO_API_ENDPOINT: ${{ secrets.PHISHIO_API_ENDPOINT }}
         run: |
           echo "Atualizando código na pasta oficial do projeto..."
-          cd ~/projetos/phishio
+          SECRET_DEPLOY_DIR="${SECRET_DEPLOY_DIR%$'\r'}"
+          SECRET_MONGO_URI="${SECRET_MONGO_URI%$'\r'}"
+          SECRET_PHISHIO_API_KEY="${SECRET_PHISHIO_API_KEY%$'\r'}"
+          SECRET_LGPD_IP_SALT="${SECRET_LGPD_IP_SALT%$'\r'}"
+          SECRET_TRUSTED_PROXIES="${SECRET_TRUSTED_PROXIES%$'\r'}"
+          SECRET_ALLOWED_ORIGINS="${SECRET_ALLOWED_ORIGINS%$'\r'}"
+          SECRET_ALLOW_ALL_CHROME_EXTENSIONS="${SECRET_ALLOW_ALL_CHROME_EXTENSIONS%$'\r'}"
+          SECRET_PHISHIO_API_ENDPOINT="${SECRET_PHISHIO_API_ENDPOINT%$'\r'}"
+
+          DEPLOY_DIR="${SECRET_DEPLOY_DIR:-$HOME/projetos/phishio}"
+          cd "$DEPLOY_DIR"
+
+          DIRTY_TRACKED=$(git status --porcelain --untracked-files=no)
+          if [ -n "$DIRTY_TRACKED" ]; then
+            echo "[AVISO] Alterações locais não commitadas em arquivos rastreados serão descartadas pelo reset:"
+            echo "$DIRTY_TRACKED"
+          fi
+
           git fetch origin main
           git checkout main
           git reset --hard origin/main
-          test -f .env.prod || { echo "[ERRO] .env.prod não encontrado em ~/projetos/phishio"; exit 1; }
+
+          if [ -n "$SECRET_MONGO_URI" ] && [ -n "$SECRET_PHISHIO_API_KEY" ] && [ -n "$SECRET_LGPD_IP_SALT" ]; then
+            echo "Materializando .env.prod a partir das GitHub Secrets..."
+            (
+              set -euo pipefail
+              umask 077
+              TMP_ENV=$(mktemp .env.prod.tmp.XXXXXX)
+              trap 'rm -f "$TMP_ENV"' EXIT
+              {
+                printf 'ENVIRONMENT=production\n'
+                printf 'EXPOSE_DOCS=false\n'
+                printf 'MONGO_URI=%s\n' "$SECRET_MONGO_URI"
+                printf 'PHISHIO_API_KEY=%s\n' "$SECRET_PHISHIO_API_KEY"
+                printf 'LGPD_IP_SALT=%s\n' "$SECRET_LGPD_IP_SALT"
+                if [ -n "$SECRET_TRUSTED_PROXIES" ]; then
+                  printf 'TRUSTED_PROXIES=%s\n' "$SECRET_TRUSTED_PROXIES"
+                fi
+                if [ -n "$SECRET_ALLOWED_ORIGINS" ]; then
+                  printf 'ALLOWED_ORIGINS=%s\n' "$SECRET_ALLOWED_ORIGINS"
+                fi
+                if [ -n "$SECRET_ALLOW_ALL_CHROME_EXTENSIONS" ]; then
+                  printf 'ALLOW_ALL_CHROME_EXTENSIONS=%s\n' "$SECRET_ALLOW_ALL_CHROME_EXTENSIONS"
+                fi
+                if [ -n "$SECRET_PHISHIO_API_ENDPOINT" ]; then
+                  printf 'PHISHIO_API_ENDPOINT=%s\n' "$SECRET_PHISHIO_API_ENDPOINT"
+                fi
+              } > "$TMP_ENV"
+              chmod 600 "$TMP_ENV"
+              mv "$TMP_ENV" .env.prod
+            )
+            if [ -n "$SECRET_PHISHIO_API_ENDPOINT" ]; then
+              PHISHIO_API_ENDPOINT="$SECRET_PHISHIO_API_ENDPOINT" PHISHIO_API_KEY="$SECRET_PHISHIO_API_KEY" \
+                python3 scripts/generate_extension_config.py --env-file .env.prod
+            else
+              echo "[AVISO] SECRET_PHISHIO_API_ENDPOINT não definida; extension/config.local.js não foi atualizado."
+            fi
+          else
+            if [ ! -f .env.prod ]; then
+              echo "[ERRO] .env.prod não encontrado em $DEPLOY_DIR e GitHub Secrets obrigatórias ausentes."
+              echo "Configure no GitHub (Settings -> Secrets -> Actions): MONGO_URI, PHISHIO_API_KEY, LGPD_IP_SALT"
+              echo "Secrets opcionais: PHISHIO_API_ENDPOINT, TRUSTED_PROXIES, ALLOWED_ORIGINS, ALLOW_ALL_CHROME_EXTENSIONS, DEPLOY_DIR"
+              exit 1
+            fi
+            VALID_OUT=$(python3 scripts/generate_extension_config.py --env-file .env.prod --validate-prod-env)
+            echo "$VALID_OUT"
+            if echo "$VALID_OUT" | grep -q "PHISHIO_API_ENDPOINT_CONFIGURED=true"; then
+              python3 scripts/generate_extension_config.py --env-file .env.prod
+            else
+              echo "[AVISO] PHISHIO_API_ENDPOINT ausente em .env.prod; extension/config.local.js não foi atualizado."
+            fi
+          fi
+
           echo "Construindo imagem atualizada da API de Produção..."
           docker compose -f docker-compose.prod.yml build api-prod
           echo "Atualizando contêineres de Produção com Docker Compose..."
@@ -91,7 +171,7 @@ jobs:
           echo "[OK] Contêineres de produção ativos (api=$API_STATE, mongo=$MONGO_STATE)."
           docker ps
 
-          echo "Executando limpeza de imagens órfãs e cache de build..."
+          echo "Executando limpeza de imagens órfãs e cache antigo de build (> 7 dias)..."
           docker image prune -f
-          docker builder prune -f
+          docker builder prune -f --filter "until=168h"
           docker images
