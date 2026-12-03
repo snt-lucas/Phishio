@@ -318,9 +318,21 @@ test("manifest.json e scripts da extensão: integridade estrutural e zero refer�
     assert.ok(fs.existsSync(path.join(EXT_DIR, iconPath)));
   }
 
+  assert.ok(fs.existsSync(path.join(EXT_DIR, "config.js")));
+  const cfgCtx = vm.createContext({ chrome: createChromeMock().chrome });
+  vm.runInContext(readExt("config.js"), cfgCtx);
+  assert.equal(Object.isFrozen(cfgCtx.PhishioConfig), true);
+  assert.equal(cfgCtx.PhishioConfig.DEFAULT_API_ENDPOINT, "http://localhost:8000");
+
   for (const jsFile of ["background.js", "content.js", "popup.js", "welcome.js"]) {
     const src = readExt(jsFile);
     assert.equal(/firebase|firestore|duckdns/i.test(src), false, `${jsFile} ainda contém referência legada`);
+    assert.equal(/DEFAULT_API_ENDPOINT|http:\/\/localhost/i.test(src), false, `${jsFile} duplica endpoint fora de config.js`);
+  }
+
+  for (const uiFile of ["content.js", "popup.js", "welcome.js"]) {
+    const src = readExt(uiFile);
+    assert.equal(/\bfetch\s*\(/i.test(src), false, `${uiFile} não deve chamar fetch() diretamente (use API Gateway em background.js)`);
   }
 });
 
@@ -373,6 +385,7 @@ test("background.js: verificarRapida e processarAnaliseCompleta parametrizados",
     const fetchCalls = [];
     const context = vm.createContext({
       chrome: mock.chrome,
+      importScripts: (file) => vm.runInContext(readExt(file), context),
       fetch: async (url, opts) => {
         fetchCalls.push({ url, opts });
         return { ok: true, status: 200, json: async () => tc.apiResponse };
@@ -411,6 +424,7 @@ test("background.js: erro de rede não dispara envio de DOM, onRemoved limpa an�
   });
   const context = vm.createContext({
     chrome: mock.chrome,
+    importScripts: (file) => vm.runInContext(readExt(file), context),
     fetch: async () => {
       throw new Error("Connection refused");
     },
@@ -589,51 +603,177 @@ test("popup.js (UX/UI): fluxos de LGPD, estados visuais, XAI seguro contra XSS e
   }
 });
 
-test("welcome.js: aceite registra consentimento no endpoint configurado e recusa aciona uninstallSelf", async () => {
-  const mock = createChromeMock({ apiEndpoint: "http://localhost:8000" });
-  const btnAgree = new MockElement("button", "btn-agree");
-  const btnDecline = new MockElement("button", "btn-decline");
-  const container = new MockElement("div", "", "container");
-  const docListeners = {};
-  const fetchCalls = [];
-  let closed = false;
-
-  vm.runInContext(
-    readExt("welcome.js"),
-    vm.createContext({
-      document: {
-        addEventListener(evt, fn) {
-          if (!docListeners[evt]) docListeners[evt] = [];
-          docListeners[evt].push(fn);
-        },
-        getElementById(id) {
-          return id === "btn-agree" ? btnAgree : btnDecline;
-        },
-        querySelector() {
-          return container;
-        },
+test("background.js: action registerConsent (API Gateway) parametrizado", async () => {
+  const cases = [
+    {
+      name: "sucesso 200 com endpoint padrão de config.js e TERMS_VERSION",
+      storage: {},
+      fetchImpl: async (url, opts) => ({
+        ok: true,
+        status: 200,
+        _url: url,
+        _opts: opts,
+      }),
+      expectedUrl: "http://localhost:8000/registrar_consentimento",
+      expectedSuccess: true,
+    },
+    {
+      name: "sucesso 200 com override de apiEndpoint",
+      storage: { apiEndpoint: "http://localhost:8001/" },
+      fetchImpl: async () => ({ ok: true, status: 200 }),
+      expectedUrl: "http://localhost:8001/registrar_consentimento",
+      expectedSuccess: true,
+    },
+    {
+      name: "erro HTTP 503 retorna success=false e status",
+      storage: {},
+      fetchImpl: async () => ({ ok: false, status: 503 }),
+      expectedUrl: "http://localhost:8000/registrar_consentimento",
+      expectedSuccess: false,
+      expectedStatus: 503,
+    },
+    {
+      name: "erro de rede retorna success=false e error",
+      storage: {},
+      fetchImpl: async () => {
+        throw new Error("Network down");
       },
+      expectedUrl: "http://localhost:8000/registrar_consentimento",
+      expectedSuccess: false,
+      expectedError: "Network down",
+    },
+  ];
+
+  for (const tc of cases) {
+    const mock = createChromeMock(tc.storage);
+    const fetchCalls = [];
+    const context = vm.createContext({
       chrome: mock.chrome,
-      navigator: { userAgent: "PhishioTestUA" },
+      importScripts: (file) => vm.runInContext(readExt(file), context),
       fetch: async (url, opts) => {
         fetchCalls.push({ url, opts });
-        return { ok: true, status: 200 };
+        return tc.fetchImpl(url, opts);
       },
-      alert: () => {},
-      window: { close: () => { closed = true; } },
-      setTimeout: (fn) => fn(),
       console,
-    }),
-  );
+      AbortController,
+      setTimeout,
+      clearTimeout,
+    });
+    vm.runInContext(readExt("background.js"), context);
 
-  docListeners.DOMContentLoaded[0]();
-  await btnAgree.listeners.click[0]({ preventDefault: () => {} });
+    const response = await new Promise((resolve) => {
+      mock.messageListeners[0](
+        { action: "registerConsent", user_agent: "PhishioTestUA" },
+        {},
+        resolve,
+      );
+    });
 
-  assert.equal(fetchCalls[0].url, "http://localhost:8000/registrar_consentimento");
-  assert.equal(mock.storage.lgpdConsent, true);
-  assert.equal(mock.storage.protectionActive, true);
-  assert.equal(closed, true);
+    assert.equal(fetchCalls[0].url, tc.expectedUrl, tc.name);
+    const body = JSON.parse(fetchCalls[0].opts.body);
+    assert.equal(body.versao_termos, "v1.0", tc.name);
+    assert.equal(body.user_agent, "PhishioTestUA", tc.name);
+    assert.equal(response.success, tc.expectedSuccess, tc.name);
+    if (tc.expectedStatus !== undefined) {
+      assert.equal(response.status, tc.expectedStatus, tc.name);
+    }
+    if (tc.expectedError !== undefined) {
+      assert.equal(response.error, tc.expectedError, tc.name);
+    }
+  }
+});
 
-  btnDecline.listeners.click[0]({ preventDefault: () => {} });
-  assert.equal(mock.calls.uninstallCalls, 1);
+test("welcome.js: aceite delega registerConsent via message passing, trata erro e recusa aciona uninstallSelf", async () => {
+  // 1. Fluxo de sucesso via API Gateway (sem fetch direto no contexto)
+  {
+    const mock = createChromeMock();
+    mock.chrome._onSendMessage = (msg, cb) => {
+      if (msg.action === "registerConsent") cb({ success: true });
+    };
+    const btnAgree = new MockElement("button", "btn-agree");
+    const btnDecline = new MockElement("button", "btn-decline");
+    const container = new MockElement("div", "", "container");
+    const docListeners = {};
+    let closed = false;
+
+    vm.runInContext(
+      readExt("welcome.js"),
+      vm.createContext({
+        document: {
+          addEventListener(evt, fn) {
+            if (!docListeners[evt]) docListeners[evt] = [];
+            docListeners[evt].push(fn);
+          },
+          getElementById(id) {
+            return id === "btn-agree" ? btnAgree : btnDecline;
+          },
+          querySelector() {
+            return container;
+          },
+        },
+        chrome: mock.chrome,
+        navigator: { userAgent: "PhishioTestUA" },
+        alert: () => {},
+        window: { close: () => { closed = true; } },
+        setTimeout: (fn) => fn(),
+        console,
+      }),
+    );
+
+    docListeners.DOMContentLoaded[0]();
+    btnAgree.listeners.click[0]({ preventDefault: () => {} });
+
+    assert.equal(mock.calls.sentMessages[0].action, "registerConsent");
+    assert.equal(mock.calls.sentMessages[0].user_agent, "PhishioTestUA");
+    assert.equal(mock.storage.lgpdConsent, true);
+    assert.equal(mock.storage.protectionActive, true);
+    assert.equal(closed, true);
+
+    btnDecline.listeners.click[0]({ preventDefault: () => {} });
+    assert.equal(mock.calls.uninstallCalls, 1);
+  }
+
+  // 2. Fluxo de falha do gateway reabilita botão e alerta usuário
+  {
+    const mock = createChromeMock();
+    mock.chrome._onSendMessage = (_msg, cb) => cb({ success: false, status: 503 });
+    const btnAgree = new MockElement("button", "btn-agree");
+    btnAgree.innerHTML = "Li, concordo";
+    const btnDecline = new MockElement("button", "btn-decline");
+    const container = new MockElement("div", "", "container");
+    const docListeners = {};
+    const alerts = [];
+
+    vm.runInContext(
+      readExt("welcome.js"),
+      vm.createContext({
+        document: {
+          addEventListener(evt, fn) {
+            if (!docListeners[evt]) docListeners[evt] = [];
+            docListeners[evt].push(fn);
+          },
+          getElementById(id) {
+            return id === "btn-agree" ? btnAgree : btnDecline;
+          },
+          querySelector() {
+            return container;
+          },
+        },
+        chrome: mock.chrome,
+        navigator: { userAgent: "PhishioTestUA" },
+        alert: (msg) => alerts.push(msg),
+        window: { close: () => {} },
+        setTimeout: (fn) => fn(),
+        console: { ...console, error: () => {} },
+      }),
+    );
+
+    docListeners.DOMContentLoaded[0]();
+    btnAgree.listeners.click[0]({ preventDefault: () => {} });
+
+    assert.equal(btnAgree.disabled, false);
+    assert.equal(btnAgree.innerHTML, "Li, concordo");
+    assert.equal(alerts.length, 1);
+    assert.equal(mock.storage.lgpdConsent, undefined);
+  }
 });
