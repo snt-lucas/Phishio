@@ -53,10 +53,7 @@ data-prod/
 logs/
 api.log
 Locust_*.html
-maintenance/data-raw/
-maintenance/data-processed/
-maintenance/provas_unitarias/
-maintenance/html_pages_temp/
+maintenance/
 imagens-comportamentos/
 docs/Relatórios-RIWRS
 Documentação/
@@ -89,6 +86,5 @@ infra
 # Exceptions (Do not ignore these)
 !/extension/manifest.json
 !runtime/core/*.json
-!maintenance/scripts/**/*.py
 !README.md
 !requirements.txt
