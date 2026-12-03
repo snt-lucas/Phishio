@@ -131,3 +131,18 @@ O sanitizador `UrlParser.parse_safely(raw_url)` trata:
 ### 3.4. Testabilidade
 * Criacao de `tests/test_url_analyzer.py` contendo 23 casos de teste cobrindo casos validos, combinacoes compostas, regras individuais e saturacao de scores.
 * Compativeis tanto com `unittest` nativo do Python quanto com `pytest`.
+
+---
+
+## 4. Integracao no Fluxo Principal (`runtime/main.py`)
+
+O endpoint `POST /check_url` foi evoluido para operar de forma hibrida em tres etapas encadeadas, mantendo total retrocompatibilidade de contrato:
+
+1. **Analise Estrutural Imediata (sem I/O):** Antes mesmo do handshake de conteudo, `default_url_analyzer.analyze(url)` calcula `url_score` e `reasons`.
+2. **Fast-Path Estrutural (`URL_FAST_BLOCK_THRESHOLD = 0.75`):** Quando a requisicao chega sem `dom` (handshake inicial) e a URL atinge `url_score >= 0.75`, a API bloqueia imediatamente (`status="phishing"`), registra a ocorrencia no cache MongoDB com `detection_source="url_analyzer"` e evita a transmissao do DOM pela extensao. Caso contrario, retorna `status="needs_content"` ja acompanhado de `url_score` e `reasons` preliminares.
+3. **Composicao Hibrida (Noisy-OR):** Quando o DOM e enviado para o `SearchEngine`, o score vetorial ($S_{\text{vec}}$) e o score estrutural da URL ($S_{\text{url}}$) sao combinados por:
+   $$S_{\text{final}} = \min\left(1.0,\; S_{\text{vec}} + S_{\text{url}} - (S_{\text{vec}} \cdot S_{\text{url}})\right)$$
+   - Valores de limiar aplicados ao score combinado: `>= 0.75` (`phishing`), `>= 0.40` (`suspicious`) e `< 0.40` (`safe`).
+   - Quando `url_score == 0.0`, o comportamento equivale exatamente ao score vetorial original (`S_final = S_vec`).
+4. **Contrato `CheckUrlResponse` Retrocompatível:** Foram adicionados os campos opcionais `url_score: float = 0.0` e `reasons: list[str] = []`, preservando `status` e `score` para clientes legados.
+
