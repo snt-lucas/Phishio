@@ -63,7 +63,7 @@ Phishio/
 ├── runtime/                 # API FastAPI e motores analíticos (core/)
 ├── extension/               # Extensão Chrome Manifest V3
 ├── tests/                   # Suíte pytest (57 testes unitários, integração, segurança e blackbox)
-├── docs/                    # Documentação técnica (ex.: ANALISE_SINAIS_URL.md)
+├── docs/                    # Documentação técnica (ANALISE_SINAIS_URL.md, CICD_E_INFRAESTRUTURA.md)
 ├── maintenance/             # Scripts de coleta, preparação de índice e análise
 ├── .github/workflows/       # Pipeline de CI/CD (pipeline.yml)
 ├── Dockerfile               # Imagem enxuta de runtime (requirements.runtime.txt)
@@ -141,6 +141,7 @@ PYTHONPATH=.:./runtime pytest tests/ -v
 
 * [`CHANGELOG.md`](CHANGELOG.md) — Histórico completo das alterações, motivos técnicos e impactos no sistema.
 * [`docs/ANALISE_SINAIS_URL.md`](docs/ANALISE_SINAIS_URL.md) — Arquitetura, catálogo de sinais e integração híbrida do `UrlAnalyzer`.
+* [`docs/CICD_E_INFRAESTRUTURA.md`](docs/CICD_E_INFRAESTRUTURA.md) — Guia técnico do pipeline CI/CD, deploy automatizado via Self-Hosted Runner, healthcheck pós-deploy e *runbook* do servidor.
 
 ---
 
