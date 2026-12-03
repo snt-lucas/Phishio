@@ -14,12 +14,24 @@ from typing import Optional
 
 from pydantic import BaseModel, Field
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from motor.motor_asyncio import AsyncIOMotorClient
 
 from core.GeoLocator import get_location_by_ip
 from core.SearchEngine import SearchEngine
+from core.Security import (
+    InMemoryRateLimiter,
+    RequestSizeLimitMiddleware,
+    SecurityHeadersMiddleware,
+    get_allowed_origin_regex,
+    get_allowed_origins,
+    get_lgpd_salt,
+    get_trusted_proxies,
+    is_production_env,
+    mask_mongo_uri,
+    verify_api_key,
+)
 from core.UrlAnalyzer import default_url_analyzer
 
 logging.basicConfig(
@@ -30,7 +42,12 @@ logging.basicConfig(
 logger = logging.getLogger("PhishioAPI")
 logging.getLogger("urllib3.connectionpool").setLevel(logging.ERROR)
 
-TRUSTED_PROXIES = {"127.0.0.1", "::1", "206.189.204.241", "172.17.0.1", "172.18.0.1"}
+IS_PRODUCTION = is_production_env()
+EXPOSE_DOCS = (
+    os.getenv("EXPOSE_DOCS", "false" if IS_PRODUCTION else "true").strip().lower()
+    == "true"
+)
+TRUSTED_PROXIES = get_trusted_proxies()
 
 URL_FAST_BLOCK_THRESHOLD = 0.75
 PHISHING_THRESHOLD = 0.75
@@ -43,22 +60,26 @@ app = FastAPI(
     title="Phishio API",
     description="API para detecção híbrida de phishing (MongoDB Cache + Analisador de URL + Motor Vetorial SQLite).",
     version="1.0.0",
+    docs_url="/docs" if EXPOSE_DOCS else None,
+    redoc_url="/redoc" if EXPOSE_DOCS else None,
+    openapi_url="/openapi.json" if EXPOSE_DOCS else None,
 )
 
-ALLOWED_ORIGINS = [
-    "http://localhost",
-    "http://127.0.0.1",
-    "chrome-extension://eobfgpgnhgjfdfoiahbpnegncokaebmo",
-]
+ALLOWED_ORIGINS = get_allowed_origins()
+ALLOWED_ORIGIN_REGEX = get_allowed_origin_regex()
 
+app.add_middleware(RequestSizeLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
-    allow_origin_regex=r"^chrome-extension://.*",
+    allow_origin_regex=ALLOWED_ORIGIN_REGEX,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "X-API-Key"],
 )
+app.add_middleware(SecurityHeadersMiddleware)
+
+rate_limiter = InMemoryRateLimiter()
 
 # Inicialização assíncrona do MongoDB
 MONGO_URI = os.getenv("MONGO_URI", "mongodb://localhost:27017/phishio_dev")
@@ -73,7 +94,9 @@ try:
     col_reputacao = db["reputacao_urls_v2"]
     col_reports = db["reports_geolocalizados"]
     col_consent = db["user_consent"]
-    logger.info(f"Conexão com MongoDB inicializada com sucesso em: {MONGO_URI} (Database: {db.name})")
+    logger.info(
+        f"Conexão com MongoDB inicializada com sucesso em: {mask_mongo_uri(MONGO_URI)} (Database: {db.name})"
+    )
 except Exception as e:
     logger.critical(f"Falha ao inicializar o cliente MongoDB: {e}")
     mongo_client = None
@@ -87,13 +110,17 @@ class CheckUrlRequest(BaseModel):
     """Payload esperado para a verificação de URL."""
 
     url: Optional[str] = Field(
-        ..., description="A URL completa da página a ser analisada."
+        ..., max_length=4096, description="A URL completa da página a ser analisada."
     )
     dom: Optional[str] = Field(
-        default="", description="O conteúdo textual (DOM) da página."
+        default="",
+        max_length=512_000,
+        description="O conteúdo textual (DOM) da página.",
     )
     content: Optional[str] = Field(
-        default="", description="O conteúdo de texto extraído da página (innerText)."
+        default="",
+        max_length=256_000,
+        description="O conteúdo de texto extraído da página (innerText).",
     )
 
 
@@ -118,7 +145,9 @@ class CheckUrlResponse(BaseModel):
 class ReportRequest(BaseModel):
     """Payload esperado para o reporte de uma URL pelo usuário."""
 
-    url: str = Field(..., description="A URL da página que está sendo reportada.")
+    url: str = Field(
+        ..., max_length=4096, description="A URL da página que está sendo reportada."
+    )
     voto: int = Field(
         ...,
         description="O voto do usuário: 1 para phishing, -1 para seguro.",
@@ -140,10 +169,38 @@ class ReportResponse(BaseModel):
 class ConsentRequest(BaseModel):
     """Payload esperado para registrar o consentimento do usuário."""
 
-    versao_termos: str = Field(..., description="A versão dos termos aceitos.")
-    user_agent: Optional[str] = Field(
-        default="Desconhecido", description="O User-Agent do navegador."
+    versao_termos: str = Field(
+        ..., max_length=32, description="A versão dos termos aceitos."
     )
+    user_agent: Optional[str] = Field(
+        default="Desconhecido",
+        max_length=512,
+        description="O User-Agent do navegador.",
+    )
+
+
+def enforce_rate_limit(
+    bucket: str, env_var: str, default_limit: int, window_seconds: int = 60
+):
+    """Fábrica de dependência FastAPI para controle de taxa por IP e rota."""
+
+    def _dependency(request: Request) -> None:
+        raw_limit = os.getenv(env_var, str(default_limit)).strip()
+        try:
+            limit = int(raw_limit)
+        except ValueError:
+            limit = default_limit
+
+        client_ip = get_secure_client_ip(request)
+        allowed, retry_after = rate_limiter.check(bucket, client_ip, limit, window_seconds)
+        if not allowed:
+            raise HTTPException(
+                status_code=429,
+                detail="Limite de requisições excedido. Tente novamente em instantes.",
+                headers={"Retry-After": str(retry_after)},
+            )
+
+    return _dependency
 
 
 def generate_doc_id(url: str) -> str:
@@ -229,7 +286,14 @@ def classify_risk_score(score: float) -> str:
     return "safe"
 
 
-@app.post("/check_url", response_model=CheckUrlResponse)
+@app.post(
+    "/check_url",
+    response_model=CheckUrlResponse,
+    dependencies=[
+        Depends(verify_api_key),
+        Depends(enforce_rate_limit("check_url", "RATE_LIMIT_CHECK_URL", 60)),
+    ],
+)
 async def check_url(request: CheckUrlRequest):
     """Verifica o status de segurança de uma URL combinando Cache MongoDB, UrlAnalyzer e Motor Vetorial."""
     raw_url = request.url or ""
@@ -396,7 +460,13 @@ async def check_url(request: CheckUrlRequest):
         raise HTTPException(status_code=500, detail="Erro interno durante a análise de conteúdo.")
 
 
-@app.post("/reportar_url")
+@app.post(
+    "/reportar_url",
+    dependencies=[
+        Depends(verify_api_key),
+        Depends(enforce_rate_limit("reportar_url", "RATE_LIMIT_REPORT_URL", 10)),
+    ],
+)
 async def reportar_url(request: Request, dados: ReportRequest):
     """
     Unifica Indicador 1 (Colaboração) e Indicador 2 (Confiabilidade).
@@ -468,7 +538,13 @@ async def reportar_url(request: Request, dados: ReportRequest):
         raise HTTPException(status_code=500, detail="Erro interno ao processar colaboração.")
 
 
-@app.post("/registrar_consentimento")
+@app.post(
+    "/registrar_consentimento",
+    dependencies=[
+        Depends(verify_api_key),
+        Depends(enforce_rate_limit("registrar_consentimento", "RATE_LIMIT_CONSENT", 10)),
+    ],
+)
 async def registrar_consentimento(request: Request, dados: ConsentRequest):
     """
     Registra o aceite dos termos de uso da extensão (LGPD).
@@ -478,7 +554,8 @@ async def registrar_consentimento(request: Request, dados: ConsentRequest):
         raise HTTPException(status_code=503, detail="Banco de dados MongoDB indisponível.")
 
     client_ip = get_secure_client_ip(request)
-    ip_hash = hashlib.sha256((client_ip + "phishio_salt_lgpd").encode("utf-8")).hexdigest()
+    lgpd_salt = get_lgpd_salt()
+    ip_hash = hashlib.sha256((client_ip + lgpd_salt).encode("utf-8")).hexdigest()
     now = datetime.now(ZoneInfo("America/Sao_Paulo"))
 
     try:
