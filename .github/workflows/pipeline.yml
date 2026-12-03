@@ -51,5 +51,44 @@ jobs:
           docker compose -f docker-compose.prod.yml build api-prod
           echo "Atualizando contêineres de Produção com Docker Compose..."
           docker compose -f docker-compose.prod.yml up -d --remove-orphans
-          docker image prune -f
           echo "Produção atualizada com sucesso na porta 8000!"
+
+      - name: Verificar Saúde da API, Contêineres e Limpar Cache Docker
+        run: |
+          echo "Aguardando API de produção responder em http://localhost:8000/..."
+          API_OK=0
+          for i in $(seq 1 20); do
+            RESPONSE=$(curl -fsS --max-time 3 http://localhost:8000/ 2>/dev/null || true)
+            if echo "$RESPONSE" | grep -Eq '"status"[[:space:]]*:[[:space:]]*"online"' && echo "$RESPONSE" | grep -Eq '"database_connected"[[:space:]]*:[[:space:]]*true'; then
+              echo "[OK] Healthcheck positivo na tentativa $i: $RESPONSE"
+              API_OK=1
+              break
+            fi
+            echo "Tentativa $i/20 aguardando inicialização..."
+            sleep 2
+          done
+
+          if [ "$API_OK" -ne 1 ]; then
+            echo "[ERRO] API não respondeu saudável em http://localhost:8000/"
+            docker ps -a
+            docker logs phishio-api-prod --tail 50 || true
+            exit 1
+          fi
+
+          echo "Verificando estado dos contêineres de produção..."
+          API_STATE=$(docker inspect -f '{{.State.Status}}' phishio-api-prod 2>/dev/null || echo "missing")
+          MONGO_STATE=$(docker inspect -f '{{.State.Status}}' phishio-mongo-prod 2>/dev/null || echo "missing")
+
+          if [ "$API_STATE" != "running" ] || [ "$MONGO_STATE" != "running" ]; then
+            echo "[ERRO] Contêineres fora do estado esperado (api=$API_STATE, mongo=$MONGO_STATE)"
+            docker ps -a
+            exit 1
+          fi
+
+          echo "[OK] Contêineres de produção ativos (api=$API_STATE, mongo=$MONGO_STATE)."
+          docker ps
+
+          echo "Executando limpeza de imagens órfãs e cache de build..."
+          docker image prune -f
+          docker builder prune -f
+          docker images
