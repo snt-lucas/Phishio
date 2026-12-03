@@ -8,7 +8,7 @@ services:
     env_file:
       - .env.dev
     ports:
-      - "8001:8000"
+      - "127.0.0.1:8001:8000"
     volumes:
       - .:/app
       - ./data/dev:/app/data
@@ -21,7 +21,7 @@ services:
     container_name: phishio-mongo-dev
     restart: unless-stopped
     ports:
-      - "27018:27017" # 27018 port on Windows (Prevents prod throuble/conflict)
+      - "127.0.0.1:27018:27017" # 27018 port on loopback (Prevents prod conflict)
     volumes:
       - mongo_data_dev:/data/db
     command: ["mongod", "--wiredTigerCacheSizeGB", "0.5"] # Limits cache size to 512MB

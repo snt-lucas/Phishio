@@ -8,7 +8,7 @@ services:
     env_file:
       - .env.prod
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     volumes:
       - ./data/prod:/app/data
     depends_on:
@@ -20,7 +20,7 @@ services:
     container_name: phishio-mongo-prod
     restart: always
     ports:
-      - "27017:27017" # Prod default
+      - "127.0.0.1:27017:27017" # Prod default (loopback only)
     volumes:
       - mongo_data_prod:/data/db
     command: ["mongod", "--wiredTigerCacheSizeGB", "1.0"] # 1GB cache for prod

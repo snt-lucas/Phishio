@@ -67,6 +67,7 @@ _diag/
 secrets/
 secrets
 runtime/secrets
+extension/config.local.js
 deploy_phishio.sh
 .env
 .env.local
@@ -84,6 +85,8 @@ extension/overlay.css.bkp
 infra
 
 # Exceptions (Do not ignore these)
+!.env.example
+!extension/config.local.example.js
 !/extension/manifest.json
 !runtime/core/*.json
 !README.md
