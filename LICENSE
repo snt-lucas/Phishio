@@ -1,21 +1,49 @@
-MIT License
+Licença Proprietária — Todos os Direitos Reservados (Proprietary License — All Rights Reserved)
 
-Copyright (c) 2026 stllucas
+Copyright (c) 2026 Lucas Lima e Pedro Lückeroth. Todos os direitos reservados (All Rights Reserved).
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+================================================================================
+AUTORIA E DIVISÃO DE RESPONSABILIDADES
+================================================================================
+Embora ferramentas de inteligência artificial tenham auxiliado no desenvolvimento,
+toda a arquitetura, modelagem matemática, engenharia de software e conhecimento
+aplicado deste projeto pertencem integralmente aos autores humanos:
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+- Lucas Lima: Back-end, sustentação, infraestrutura, bancos de dados e cloud.
+- Pedro Lückeroth: Front-end.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+================================================================================
+TERMOS E RESTRIÇÕES (PORTUGUÊS)
+================================================================================
+1. Propriedade Intelectual: Este software, incluindo seu código-fonte,
+   extensão de navegador, scripts, fluxos de automação, estruturas de dados,
+   modelos e documentação associada ("Software"), é propriedade intelectual
+   exclusiva de Lucas Lima e Pedro Lückeroth.
+
+2. Restrição de Uso (All Rights Reserved): O fato de este repositório estar
+   visível publicamente no GitHub NÃO concede qualquer licença de uso livre.
+   Sem autorização prévia, expressa e por escrito dos detentores dos direitos
+   autorais, é estritamente proibido:
+   - copiar, clonar para distribuição, republicar ou redistribuir o Software,
+     no todo ou em parte;
+   - modificar, adaptar, traduzir ou criar obras derivadas com base neste
+     Software;
+   - utilizar, comercializar, sublicenciar ou explorar este Software para fins
+     comerciais, institucionais ou produtivos por terceiros.
+
+3. Dependências de Terceiros: Bibliotecas e ferramentas externas open-source
+   utilizadas pelo projeto permanecem regidas por suas respectivas licenças.
+
+4. Isenção de Garantias: O Software é fornecido "como está", sem garantias de
+   qualquer natureza, expressas ou implícitas.
+
+================================================================================
+TERMS AND RESTRICTIONS (ENGLISH NOTICE)
+================================================================================
+Copyright (c) 2026 Lucas Lima and Pedro Lückeroth. All Rights Reserved.
+
+Public visibility of this repository on GitHub does NOT grant any right or
+license to copy, redistribute, modify, sublicense, exploit commercially, or
+create derivative works from this Software, in whole or in part, without prior
+express written permission from the copyright holders. Third-party open-source
+dependencies remain subject to their respective licenses.
