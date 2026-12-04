@@ -58,6 +58,16 @@ def test_headers_exposure():
     assert headers.get("x-frame-options") == "DENY"
     assert headers.get("referrer-policy") == "no-referrer"
     assert headers.get("cache-control") == "no-store"
+    assert headers.get("x-robots-tag") == "noindex, nofollow, noarchive"
+
+
+def test_robots_txt_blocks_indexing():
+    response = client.get("/robots.txt")
+    assert response.status_code == 200
+    assert response.headers.get("content-type", "").startswith("text/plain")
+    assert response.headers.get("x-robots-tag") == "noindex, nofollow, noarchive"
+    assert "User-agent: *" in response.text
+    assert "Disallow: /" in response.text
 
 
 @pytest.mark.parametrize(
