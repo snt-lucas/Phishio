@@ -10,8 +10,8 @@
   - **Lucas Lima:** Back-end, sustentação, infraestrutura, bancos de dados e cloud.
   - **Pedro Lückeroth:** Front-end.
   *(Divisão técnica de responsabilidades sem qualquer demérito entre as frentes.)*
-- **Restrição de Uso e Propriedade Intelectual (All Rights Reserved):**
-  - Apesar de o repositório estar público no GitHub, **não é autorizada a cópia, redistribuição, modificação externa, venda ou uso comercial/derivado** deste software, parcial ou integralmente, sem autorização expressa por escrito dos autores.
+- **Permissão Acadêmica e Restrição de Uso (All Rights Reserved):**
+  - São permitidos **leitura e modificação exclusivamente para fins acadêmicos/educacionais**, mantendo os avisos originais de autoria e direitos autorais; permanecem **proibidos a redistribuição e qualquer uso comercial ou produtivo por terceiros** sem autorização expressa por escrito dos autores.
 - **Cabeçalho obrigatório em todos os arquivos de código-fonte e testes:**
   - Todo novo arquivo de código ou teste deve iniciar com o aviso de direitos autorais abaixo (e cabeçalhos existentes devem ser preservados e respeitados):
 
@@ -19,7 +19,7 @@
 ```python
 # Copyright (c) 2026 Lucas Lima (Back-end, Infraestrutura, Bancos de Dados e Cloud)
 # e Pedro Lückeroth (Front-end). Todos os direitos reservados (All Rights Reserved).
-# Uso, cópia, redistribuição ou criação de obras derivadas/comerciais não autorizados.
+# Permitidos leitura e modificação para fins acadêmicos; proibidos redistribuição e uso comercial.
 ```
 
 ### Modelo para JavaScript / MJS (`*.js`, `*.mjs`)
@@ -27,7 +27,7 @@
 /*
  * Copyright (c) 2026 Lucas Lima (Back-end, Infraestrutura, Bancos de Dados e Cloud)
  * e Pedro Lückeroth (Front-end). Todos os direitos reservados (All Rights Reserved).
- * Uso, cópia, redistribuição ou criação de obras derivadas/comerciais não autorizados.
+ * Permitidos leitura e modificação para fins acadêmicos; proibidos redistribuição e uso comercial.
  */
 ```
 
@@ -35,7 +35,7 @@
 ```bash
 # Copyright (c) 2026 Lucas Lima (Back-end, Infraestrutura, Bancos de Dados e Cloud)
 # e Pedro Lückeroth (Front-end). Todos os direitos reservados (All Rights Reserved).
-# Uso, cópia, redistribuição ou criação de obras derivadas/comerciais não autorizados.
+# Permitidos leitura e modificação para fins acadêmicos; proibidos redistribuição e uso comercial.
 ```
 
 ---

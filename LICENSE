@@ -13,37 +13,43 @@ aplicado deste projeto pertencem integralmente aos autores humanos:
 - Pedro Lückeroth: Front-end.
 
 ================================================================================
-TERMOS E RESTRIÇÕES (PORTUGUÊS)
+TERMOS E PERMISSÃO ACADÊMICA (PORTUGUÊS)
 ================================================================================
 1. Propriedade Intelectual: Este software, incluindo seu código-fonte,
    extensão de navegador, scripts, fluxos de automação, estruturas de dados,
    modelos e documentação associada ("Software"), é propriedade intelectual
    exclusiva de Lucas Lima e Pedro Lückeroth.
 
-2. Restrição de Uso (All Rights Reserved): O fato de este repositório estar
-   visível publicamente no GitHub NÃO concede qualquer licença de uso livre.
-   Sem autorização prévia, expressa e por escrito dos detentores dos direitos
-   autorais, é estritamente proibido:
-   - copiar, clonar para distribuição, republicar ou redistribuir o Software,
-     no todo ou em parte;
-   - modificar, adaptar, traduzir ou criar obras derivadas com base neste
-     Software;
-   - utilizar, comercializar, sublicenciar ou explorar este Software para fins
-     comerciais, institucionais ou produtivos por terceiros.
+2. Permissão Acadêmica (Leitura e Modificação Não Comerciais): É concedida
+   permissão gratuita para visualizar, ler, estudar, testar e modificar este
+   Software estritamente para fins acadêmicos, educacionais, de pesquisa
+   científica ou avaliação escolar/universitária, sem qualquer finalidade
+   comercial, desde que sejam mantidos intactos os avisos originais de
+   direitos autorais e autoria em todas as cópias ou adaptações locais.
 
-3. Dependências de Terceiros: Bibliotecas e ferramentas externas open-source
+3. Restrições de Uso Comercial e Redistribuição: Sem autorização prévia,
+   expressa e por escrito dos detentores dos direitos autorais, permanece
+   estritamente proibido:
+   - redistribuir, republicar, distribuir versões modificadas ou disponibilizar
+     o Software publicamente como produto ou serviço próprio ou de terceiros;
+   - utilizar, comercializar, sublicenciar ou explorar este Software (ou
+     modificações dele) para fins comerciais, corporativos ou produtivos.
+
+4. Dependências de Terceiros: Bibliotecas e ferramentas externas open-source
    utilizadas pelo projeto permanecem regidas por suas respectivas licenças.
 
-4. Isenção de Garantias: O Software é fornecido "como está", sem garantias de
+5. Isenção de Garantias: O Software é fornecido "como está", sem garantias de
    qualquer natureza, expressas ou implícitas.
 
 ================================================================================
-TERMS AND RESTRICTIONS (ENGLISH NOTICE)
+ACADEMIC PERMISSION AND RESTRICTIONS (ENGLISH NOTICE)
 ================================================================================
 Copyright (c) 2026 Lucas Lima and Pedro Lückeroth. All Rights Reserved.
 
-Public visibility of this repository on GitHub does NOT grant any right or
-license to copy, redistribute, modify, sublicense, exploit commercially, or
-create derivative works from this Software, in whole or in part, without prior
-express written permission from the copyright holders. Third-party open-source
-dependencies remain subject to their respective licenses.
+Permission is hereby granted to view, read, study, and modify this Software
+solely for non-commercial academic, educational, research, and evaluation
+purposes, provided that the original copyright and authorship notices are
+preserved. Redistribution, public republication, sublicensing, or any
+commercial/productive use by third parties remains strictly prohibited without
+prior express written authorization from the copyright holders. Third-party
+open-source dependencies remain subject to their respective licenses.
