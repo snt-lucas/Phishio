@@ -245,6 +245,7 @@ class SecurityHeadersMiddleware:
         (b"x-frame-options", b"DENY"),
         (b"referrer-policy", b"no-referrer"),
         (b"cache-control", b"no-store"),
+        (b"x-robots-tag", b"noindex, nofollow, noarchive"),
     )
     _STRIPPED_HEADERS = frozenset({b"x-powered-by", b"server"})
 

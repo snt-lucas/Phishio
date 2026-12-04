@@ -15,7 +15,7 @@ from typing import Optional
 from pydantic import BaseModel, Field
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import PlainTextResponse, RedirectResponse
 from motor.motor_asyncio import AsyncIOMotorClient
 
 from core.GeoLocator import get_location_by_ip
@@ -258,6 +258,12 @@ async def root():
         "database": "mongodb",
         "database_connected": col_reputacao is not None,
     }
+
+
+@app.get("/robots.txt", response_class=PlainTextResponse, include_in_schema=False)
+async def robots_txt():
+    """Instrui buscadores e crawlers a não indexarem o domínio da API."""
+    return "User-agent: *\nDisallow: /\n"
 
 
 @app.get("/extension")
