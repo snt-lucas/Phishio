@@ -22,8 +22,8 @@ Todas as mudanças notáveis deste projeto são documentadas neste arquivo, segu
   - Formalizadas na raiz do repositório as regras de autoria e propriedade intelectual (*All Rights Reserved*), doc comments, SOLID, complexidade, preferência por stdlib/*open-source*, conformidade LGPD/anti-poisoning para aprendizado contínuo, segurança de infraestrutura, testes e *Atomic/Conventional Commits*.
 
 #### Alterado
-- **Substituição de licença para modelo proprietário (`LICENSE`, cabeçalhos de código/testes):**
-  - Licença `MIT` substituída por licença proprietária (*All Rights Reserved*) com atribuição explícita de autoria a **Lucas Lima** (*back-end*, sustentação, infraestrutura, bancos de dados e *cloud*) e **Pedro Lückeroth** (*front-end*) e adição dos cabeçalhos de direitos autorais em todos os arquivos de código-fonte e testes rastreados.
+- **Substituição de licença para modelo proprietário com permissão acadêmica (`LICENSE`, `.iarules`, cabeçalhos de código/testes):**
+  - Licença `MIT` substituída por licença proprietária (*All Rights Reserved*) com atribuição explícita de autoria a **Lucas Lima** (*back-end*, sustentação, infraestrutura, bancos de dados e *cloud*) e **Pedro Lückeroth** (*front-end*), permitindo **leitura e modificação para fins acadêmicos** e mantendo proibidos redistribuição e uso comercial, com cabeçalhos atualizados em todos os arquivos de código-fonte e testes rastreados.
 - **Sanitização dos arquivos Markdown (`README.md`, `docs/CICD_E_INFRAESTRUTURA.md`, `docs/EXTENSAO_FRONTEND_UX.md`, `docs/FUNCIONAMENTO_EXTENSAO.md`):**
   - Removidos hostnames/subdomínios pessoais do Tailscale Funnel e usuário de sistema operacional da documentação pública, substituídos por placeholders e instruções seguras de configuração.
 
