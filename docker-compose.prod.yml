@@ -23,7 +23,7 @@ services:
       - "127.0.0.1:27017:27017" # Prod default (loopback only)
     volumes:
       - mongo_data_prod:/data/db
-    command: ["mongod", "--wiredTigerCacheSizeGB", "1.0"] # 1GB cache for prod
+    command: ["mongod", "--auth", "--wiredTigerCacheSizeGB", "1.0"] # 1GB cache + auth for prod
 
 volumes:
   mongo_data_prod:
