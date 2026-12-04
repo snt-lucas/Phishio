@@ -123,7 +123,7 @@ Logo após o `up -d`, o próprio pipeline valida se a aplicação subiu íntegra
 
 ### 4.2. Por que a Imagem Docker é Enxuta (`~2 KB` de contexto)?
 - Anteriormente, o `Dockerfile` executava `COPY . .` sem ignorar `data/`, fazendo o Docker empacotar **13,92 GB** a cada build (~6 minutos).
-- Hoje, o [`.dockerignore`](../.dockerignore) bloqueia `data/`, `.env*`, `Documentação/`, `.venv/`, `tests/` e `maintenance/`, enquanto o [`Dockerfile`](../Dockerfile) copia **apenas `runtime/`** e instala [`requirements.runtime.txt`](../requirements.runtime.txt) (que inclui `tzdata` para garantir `ZoneInfo("America/Sao_Paulo")` na imagem minimalista `python:3.10-slim`).
+- Hoje, o [`.dockerignore`](../.dockerignore) bloqueia `data/`, `.env*`, `Documentação/`, `.venv/`, `tests/` e `maintenance/`, enquanto o [`Dockerfile`](../Dockerfile) copia **apenas `runtime/`** e instala [`requirements.runtime.txt`](../requirements.runtime.txt) (que inclui `tzdata` para garantir `ZoneInfo("America/Sao_Paulo")` na imagem minimalista `python:3.12-slim`).
 - Os artefatos pesados de busca e GeoIP são montados em tempo de execução via volume (`./data/prod:/app/data`), reduzindo o contexto de build para **~2 KB** e impedindo qualquer vazamento de credenciais (`.env.*`) para dentro da imagem.
 
 ### 4.3. Por que *Named Volumes* no MongoDB em vez de *Bind Mounts*?
