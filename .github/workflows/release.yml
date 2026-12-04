@@ -47,7 +47,7 @@ jobs:
             exit 1
           fi
 
-          if printf '%s\n' "$TAG" | grep -Eq '-(alpha|beta|rc)\.'; then
+          if printf '%s\n' "$TAG" | grep -Eq -- '-(alpha|beta|rc)\.'; then
             IS_PRERELEASE="true"
           else
             IS_PRERELEASE="false"
