@@ -75,6 +75,7 @@ Phishio/
 | `POST` | `/check_url`               | Análise híbrida de URL/DOM (Cache + `UrlAnalyzer` + TF-IDF) com `url_score` e `reasons` _(protegida por `X-API-Key` quando `PHISHIO_API_KEY` está definida)_ |
 | `POST` | `/reportar_url`            | Registra voto colaborativo (`1` ou `-1`) e geolocalização por IP _(protegida por `X-API-Key` + rate limit)_                                                  |
 | `POST` | `/registrar_consentimento` | Registra aceite dos termos LGPD com hash de IP e salt secreto _(protegida por `X-API-Key` + rate limit)_                                                     |
+| `GET`  | `/robots.txt`              | Bloqueia indexação da API por buscadores (`User-agent: *` / `Disallow: /`) junto ao cabeçalho `X-Robots-Tag`                                                 |
 | `GET`  | `/docs`                    | Documentação interativa Swagger (OpenAPI) — **ativa apenas em `development`** (`EXPOSE_DOCS=false` em produção)                                              |
 
 ---
