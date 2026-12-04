@@ -1,3 +1,5 @@
+from pathlib import Path
+import zipfile
 import pytest
 from fastapi.testclient import TestClient
 
@@ -8,6 +10,7 @@ from scripts.generate_extension_config import (
     parse_env_file,
     validate_prod_env,
 )
+from scripts.package_extension import compute_sha256, package_extension, verify_package
 
 client = TestClient(app)
 
@@ -229,3 +232,45 @@ def test_validate_prod_env_reports_endpoint_presence(tmp_path):
         encoding="utf-8",
     )
     assert validate_prod_env(env_with_ep) == {"has_endpoint": True}
+
+
+def test_package_extension_builds_valid_zip_without_local_secrets(tmp_path):
+    ext_dir = Path(__file__).resolve().parent.parent / "extension"
+    output_zip = tmp_path / "phishio-extension-v1.0.0-beta.1.zip"
+
+    zip_path, sha_path = package_extension(ext_dir, output_zip)
+    assert zip_path.exists()
+    assert sha_path.exists()
+
+    expected_sha = compute_sha256(zip_path)
+    assert sha_path.read_text(encoding="utf-8").strip() == f"{expected_sha}  {zip_path.name}"
+
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        assert zf.testzip() is None
+        names = set(zf.namelist())
+        assert "manifest.json" in names
+        assert "config.js" in names
+        assert "config.local.js" not in names
+
+
+def test_verify_package_rejects_secret_leak_in_zip(tmp_path):
+    ext_dir = Path(__file__).resolve().parent.parent / "extension"
+    base_zip, _ = package_extension(ext_dir, tmp_path / "base.zip")
+
+    leaked_cfg_zip = tmp_path / "leaked_cfg.zip"
+    with zipfile.ZipFile(base_zip, "r") as src, zipfile.ZipFile(leaked_cfg_zip, "w") as dst:
+        for item in src.infolist():
+            dst.writestr(item, src.read(item.filename))
+        dst.writestr("config.local.js", "globalThis.PhishioLocalConfig = {};")
+
+    with pytest.raises(ValueError, match="config.local.js"):
+        verify_package(leaked_cfg_zip)
+
+    leaked_host_zip = tmp_path / "leaked_host.zip"
+    with zipfile.ZipFile(base_zip, "r") as src, zipfile.ZipFile(leaked_host_zip, "w") as dst:
+        for item in src.infolist():
+            dst.writestr(item, src.read(item.filename))
+        dst.writestr("extra.js", 'const url = "https://myhost.tailfake1.ts.net/";')
+
+    with pytest.raises(ValueError, match="Tailscale"):
+        verify_package(leaked_host_zip)

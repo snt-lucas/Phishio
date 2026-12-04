@@ -441,7 +441,10 @@ test("background.js: verificarRapida e processarAnaliseCompleta parametrizados",
     const fetchCalls = [];
     const context = vm.createContext({
       chrome: mock.chrome,
-      importScripts: (file) => vm.runInContext(readExt(file), context),
+      importScripts: (file) => {
+        if (file === "config.local.js") throw new Error("config.local.js ignorado em teste isolado");
+        vm.runInContext(readExt(file), context);
+      },
       fetch: async (url, opts) => {
         fetchCalls.push({ url, opts });
         return { ok: true, status: 200, json: async () => tc.apiResponse };
@@ -480,7 +483,10 @@ test("background.js: erro de rede nÃ£o dispara envio de DOM, onRemoved limpa anÃ
   });
   const context = vm.createContext({
     chrome: mock.chrome,
-    importScripts: (file) => vm.runInContext(readExt(file), context),
+    importScripts: (file) => {
+      if (file === "config.local.js") throw new Error("config.local.js ignorado em teste isolado");
+      vm.runInContext(readExt(file), context);
+    },
     fetch: async () => {
       throw new Error("Connection refused");
     },
@@ -709,7 +715,10 @@ test("background.js: action registerConsent (API Gateway) parametrizado", async 
     const fetchCalls = [];
     const context = vm.createContext({
       chrome: mock.chrome,
-      importScripts: (file) => vm.runInContext(readExt(file), context),
+      importScripts: (file) => {
+        if (file === "config.local.js") throw new Error("config.local.js ignorado em teste isolado");
+        vm.runInContext(readExt(file), context);
+      },
       fetch: async (url, opts) => {
         fetchCalls.push({ url, opts });
         return tc.fetchImpl(url, opts);
