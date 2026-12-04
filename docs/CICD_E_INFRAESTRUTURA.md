@@ -172,3 +172,22 @@ Caso precise configurar o servidor em uma nova máquina Linux ou reinstalar o WS
 | `[ERRO] .env.prod não encontrado` ou variável obrigatória ausente | Faltam as GitHub Secrets ou o `.env.prod` no servidor | Cadastrar `MONGO_URI`, `PHISHIO_API_KEY` e `LGPD_IP_SALT` nas GitHub Secrets ou preencher `.env.prod` a partir de `.env.example`. |
 | Timeout no healthcheck (`http://localhost:8000/`) | Falta algum artefato em `data/prod/` impedindo `SearchEngine()` de iniciar, ou porta `8000` ocupada | Verificar os últimos 50 logs impressos pelo próprio pipeline ou rodar `docker logs phishio-api-prod` no servidor. |
 | Falha no `git fetch origin main` durante o deploy | Repositório privado sem credencial salva no usuário do runner | Configurar chave SSH ou Git Credential Store em `~/projetos/phishio` para o usuário do runner. |
+
+---
+
+## 7. Automação de Releases no GitHub (`.github/workflows/release.yml`)
+
+O repositório conta com um workflow dedicado em [`.github/workflows/release.yml`](../.github/workflows/release.yml) para publicar releases públicas com segurança e zero risco de corromper ou expor credenciais da extensão:
+
+1. **Como criar uma nova release (ex.: Beta):**
+   ```bash
+   git tag v1.0.0-beta.1
+   git push origin v1.0.0-beta.1
+   ```
+   *(Também é possível disparar manualmente em **Actions → Phishio Release Automation → Run workflow** informando uma tag já existente.)*
+2. **Detecção automática de *Pre-release*:** tags com `-alpha.<N>`, `-beta.<N>` ou `-rc.<N>` marcam automaticamente a release como **Pre-release**; tags estáveis (`v1.0.0`) são publicadas como *Latest Release*.
+3. **Empacotamento e integridade (`scripts/package_extension.py`):**
+   - Executa toda a suíte `pytest` (`--cov-fail-under=75`) e `node --test tests/test_extension.mjs` antes de publicar.
+   - Gera `phishio-extension-<tag>.zip` (sem alterar arquivos JS/HTML/CSS/PNG) + `phishio-extension-<tag>.zip.sha256`.
+   - Valida CRC32 (`testzip()`), integridade do `manifest.json` (presença de todos os ícones e scripts declarados) e garante que **`config.local.js` nunca entre no `.zip` público** (nem `.env*`, backups ou domínios `.ts.net` reais).
+   - Publica com permissões mínimas (`contents: read` na validação/empacotamento e `contents: write` apenas na publicação via `gh release create --generate-notes --verify-tag`).
