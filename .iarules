@@ -1,0 +1,126 @@
+# Diretrizes de Engenharia, Arquitetura, Segurança e Direitos Autorais — Phishio (.iarules)
+
+> Este arquivo estabelece as regras obrigatórias para qualquer agente de IA ou colaborador que leia, analise, gere ou modifique código, testes, infraestrutura ou documentação neste repositório.
+
+---
+
+## 1. Identidade, Autoria e Direitos Autorais (Regra Inegociável)
+
+- **Origens intelectuais do projeto:** Embora este projeto utilize assistência de IA na implementação, **toda a arquitetura, modelagem matemática, decisões de sistema e conhecimento aplicado são de autoria humana**:
+  - **Lucas Lima:** Back-end, sustentação, infraestrutura, bancos de dados e cloud.
+  - **Pedro Lückeroth:** Front-end.
+  *(Divisão técnica de responsabilidades sem qualquer demérito entre as frentes.)*
+- **Restrição de Uso e Propriedade Intelectual (All Rights Reserved):**
+  - Apesar de o repositório estar público no GitHub, **não é autorizada a cópia, redistribuição, modificação externa, venda ou uso comercial/derivado** deste software, parcial ou integralmente, sem autorização expressa por escrito dos autores.
+- **Cabeçalho obrigatório em todos os arquivos de código-fonte e testes:**
+  - Todo novo arquivo de código ou teste deve iniciar com o aviso de direitos autorais abaixo (e cabeçalhos existentes devem ser preservados e respeitados):
+
+### Modelo para Python (`*.py`)
+```python
+# Copyright (c) 2026 Lucas Lima (Back-end, Infraestrutura, Bancos de Dados e Cloud)
+# e Pedro Lückeroth (Front-end). Todos os direitos reservados (All Rights Reserved).
+# Uso, cópia, redistribuição ou criação de obras derivadas/comerciais não autorizados.
+```
+
+### Modelo para JavaScript / MJS (`*.js`, `*.mjs`)
+```javascript
+/*
+ * Copyright (c) 2026 Lucas Lima (Back-end, Infraestrutura, Bancos de Dados e Cloud)
+ * e Pedro Lückeroth (Front-end). Todos os direitos reservados (All Rights Reserved).
+ * Uso, cópia, redistribuição ou criação de obras derivadas/comerciais não autorizados.
+ */
+```
+
+### Modelo para Shell / Bash (`*.sh`, `*.bash`)
+```bash
+# Copyright (c) 2026 Lucas Lima (Back-end, Infraestrutura, Bancos de Dados e Cloud)
+# e Pedro Lückeroth (Front-end). Todos os direitos reservados (All Rights Reserved).
+# Uso, cópia, redistribuição ou criação de obras derivadas/comerciais não autorizados.
+```
+
+---
+
+## 2. Qualidade de Código, SOLID e Complexidade
+
+1. **Doc comments obrigatórios:** toda nova função, método, classe ou módulo deve possuir comentário de documentação no padrão nativo da linguagem (docstrings Python estilo PEP 257/Google, JSDoc em JavaScript, comentários explicativos de contrato em Bash/YAML).
+2. **Legibilidade humana em primeiro lugar:** escreva código claro, autoexplicativo, com nomes semânticos, funções pequenas de responsabilidade única, *early returns* e baixo acoplamento — o código deve ser compreensível por um humano mesmo sem depender dos *doc comments*.
+3. **Eficiência de tempo e espaço:** evite algoritmos com alta complexidade assintótica de tempo ou memória; utilize estruturas limitadas (como `OrderedDict`/`deque` com teto de chaves), índices em disco/SQLite em camadas (padrão RAM/SSD do `SearchEngine`) e evite carregamentos integrais desnecessários em memória.
+4. **Princípios SOLID obrigatórios:**
+   - **S (Single Responsibility):** separe parsing, regras heurísticas, segurança, I/O de banco e camada HTTP (ex.: `UrlAnalyzer`, `Security`, `SearchEngine`, `GeoLocator`).
+   - **O (Open/Closed):** novas regras/sinais devem estender contratos/interfaces (ex.: `BaseUrlSignalRule` e contratos `@dataclass(frozen=True)`).
+   - **L/I/D:** mantenha contratos retrocompatíveis (`CheckUrlResponse`, `config.js`) e dependa de abstrações/configurações injetáveis.
+5. **Padrões arquiteturais da extensão Chrome (Manifest V3):**
+   - **Single Source of Truth (`extension/config.js`):** objeto imutável (`Object.freeze(PhishioConfig)`) centralizando fallback de endpoint, versão de termos, timeouts e resolução de headers (`buildHeaders()`). Nunca duplique `DEFAULT_API_ENDPOINT` ou `fetch()` em outros scripts.
+   - **API Gateway / Message Passing (`extension/background.js`):** apenas o *Service Worker* executa chamadas HTTP (`fetch`); scripts de UI (`content.js`, `popup.js`, `welcome.js`) comunicam exclusivamente via `chrome.runtime.sendMessage`.
+
+---
+
+## 3. Dependências e Ferramentas Externas
+
+1. **Preferência por recursos nativos:** priorize a biblioteca padrão da linguagem (Python stdlib, Web/Chrome Extension APIs nativas, `node:test` e `node:assert/strict`) antes de introduzir novas dependências.
+2. **Critério para ferramentas/bibliotecas externas:** quando uma dependência externa for realmente necessária, escolha apenas opções **open-source, gratuitas, seguras, mantidas e atualizadas**.
+3. **Enxugamento de runtime:** mantenha [`requirements.runtime.txt`](requirements.runtime.txt) restrito ao mínimo necessário para a API em produção; bibliotecas exclusivas de pesquisa/manutenção offline (`scikit-learn`, `locust`, etc.) pertencem apenas a `requirements.txt`.
+
+---
+
+## 4. Aprendizado Contínuo, Coleta de Dados e Conformidade LGPD
+
+Com a evolução do Phishio para aprendizado contínuo e identificação de novas páginas suspeitas/maliciosas:
+
+1. **Consentimento LGPD ativo e obrigatório:** nunca colete dados de navegação ou feedback antes do aceite explícito registrado (`lgpdConsent === true` / `POST /registrar_consentimento`).
+2. **Higienização e anonimização de dados sensíveis:**
+   - Nunca armazene HTML/DOM bruto de navegação contendo dados pessoais, tokens de sessão, e-mails ou valores de formulários (`<input>`, scripts, mídia); extraia e armazene apenas **vetores de features numéricas/estruturais anônimas** ou conteúdo explicitamente sanitizado.
+   - Anonimize endereços IP via hash SHA-256 com `LGPD_IP_SALT` secreto (`get_lgpd_salt()`) antes de persistir para auditoria ou deduplicação.
+3. **Integridade contra manipulação do aprendizado:**
+   - Implemente proteções contra **Sybil attacks**, **ballot stuffing** (ex.: deduplicação de voto por `(url_id, ip_hash)`) e **data poisoning**.
+   - **Nunca retroalimente o modelo com predições não validadas dele próprio** (*confirmation bias* / auto-envenenamento, especialmente em URLs dinâmicas como buscas); utilize curadoria, listas de confiança (*allowlists*) e oráculos verificados antes de promover novos dados ao conjunto de treino.
+4. **Impacto em I/O, concorrência e armazenamento em camadas:**
+   - Operações síncronas pesadas de CPU/disco (SQLite, TF-IDF, escrita de logs, inferência ML) devem rodar fora do event loop via `asyncio.to_thread(...)`.
+   - Respeite a arquitetura em camadas (RAM para normas/estruturas quentes, SSD/SQLite para postings, MongoDB com índices adequados e retenção controlada/TTL).
+
+---
+
+## 5. Segurança da API, Infraestrutura, Extensão e Segredos
+
+1. **Controles obrigatórios na API FastAPI (`runtime/main.py` e `runtime/core/Security.py`):**
+   - Autenticação por `X-API-Key` com comparação em tempo constante (`hmac.compare_digest`) e comportamento **fail-closed** (`HTTP 503`) em produção caso `PHISHIO_API_KEY` ou `LGPD_IP_SALT` não estejam configurados.
+   - *Rate limiting* por IP e rota (`HTTP 429` + `Retry-After`), teto de tamanho de corpo HTTP (`RequestSizeLimitMiddleware` / `HTTP 413`) e limites `max_length` em todos os modelos Pydantic.
+   - `EXPOSE_DOCS=false` em produção (desabilita `/docs`, `/redoc` e `/openapi.json`), rota `GET /robots.txt` (`Disallow: /`), cabeçalhos defensivos (`SecurityHeadersMiddleware` incluindo `X-Robots-Tag: noindex, nofollow, noarchive`) e remoção de banners de servidor.
+   - Validação de proxies confiáveis (`TRUSTED_PROXIES`) para evitar IP Spoofing e mascaramento de credenciais de `MONGO_URI` (`mask_mongo_uri`) em todos os logs.
+2. **Isolamento de banco e rede Docker:**
+   - Portas dos contêineres presas exclusivamente a `127.0.0.1` no host (`docker-compose.prod.yml` e `docker-compose.dev.yml`).
+   - Autenticação ativa no MongoDB (`--auth`) em produção com usuário dedicado de menor privilégio (`readWrite` restrito ao banco `phishio_prod`).
+   - Em WSL2, utilize sempre **named volumes** (`mongo_data_dev`, `mongo_data_prod`) para evitar corrupção do WiredTiger em NTFS.
+3. **Zero vazamento de segredos ou informações pessoais:**
+   - **Nunca** versione senhas, API keys, *salts*, IPs reais de infraestrutura, subdomínios privados (`.ts.net`), usuários de SO ou `MONGO_URI` com credenciais em código-fonte, testes, workflows ou arquivos Markdown.
+   - Mantenha segredos exclusivamente em `.env.dev`, `.env.prod`, `extension/config.local.js` (todos no `.gitignore` e `.dockerignore`) e nas **GitHub Secrets**.
+   - Nunca imprima valores reais de segredos em logs, saídas de terminal ou respostas de chat.
+4. **Segurança da extensão no navegador:**
+   - Insira textos explicativos (`reasons[]`) na UI estritamente via `textContent` (proteção contra XSS); nunca use `innerHTML` com dados vindos da API ou da página.
+   - Use `encodeURIComponent(url)` em vez de `btoa()` para compatibilidade segura com URLs Unicode/IDN, bloqueie análise/reporte em páginas internas (`chrome://`, `about:`, `file://`) e garanta degradação graciosa se a API estiver offline.
+5. **Segurança no CI/CD e Releases:**
+   - Em repositório público, **nunca** adicione gatilhos `pull_request` ou `pull_request_target` ao job `self-hosted`.
+   - Use `concurrency` para serializar deploys sem abortar deploys em andamento, `umask 077` + `chmod 600` + `trap` de limpeza ao materializar `.env.prod`, e evite recriar contêineres em mudanças exclusivas de documentação (`paths-ignore` + `detect-changes`).
+   - Releases públicas (`.github/workflows/release.yml` + `scripts/package_extension.py`) devem validar integridade CRC32/Manifest/SHA-256 e **nunca** incluir `config.local.js` ou `.ts.net` no `.zip`.
+
+---
+
+## 6. Ambientes, Compatibilidade e Higiene do Repositório
+
+- **Isolamento Dev vs. Prod:** mantenha `dev` (`8001` / `27018`, `.env.dev`, `data/dev`) estritamente separado de `prod` (`8000` / `27017`, `.env.prod`, `data/prod`).
+- **Diretórios excluídos do Git e do Docker:** `data/`, `data-dev/`, `data-prod/`, `maintenance/`, `Documentação/`, `.env*`, `extension/config.local.js` e `dist/` nunca devem ser versionados nem copiados para a imagem Docker.
+- **Padrões de sistema operacional:** respeite finais de linha `LF` em scripts Linux/Python/JS (`.gitattributes`), preserve a compatibilidade com Windows PowerShell 5.1 em scripts/comandos locais (evite `&&` em comandos PowerShell) e use [`scripts/start_wsl_services.sh`](scripts/start_wsl_services.sh) como padrão operacional no WSL.
+
+---
+
+## 7. Testes, Documentação e Versionamento Git
+
+1. **Validação obrigatória após mudanças:**
+   - Execute a suíte Python com cobertura mínima (`pytest tests/ -v --cov-fail-under=75`) e os testes da extensão (`node --test tests/test_extension.mjs`) após alterações em código ou testes.
+   - Testes automatizados devem permanecer 100% isolados de arquivos locais reais (`.env.prod`, `extension/config.local.js`, MongoDB externo).
+2. **Documentação contínua e sem emojis:**
+   - Sempre registre alterações no [`CHANGELOG.md`](CHANGELOG.md) seguindo *Keep a Changelog* (o que mudou, por quê e impacto) e atualize [`README.md`](README.md) ou guias em `docs/` quando aplicável.
+   - **Não utilize emojis** em documentação técnica, código ou scripts. Documentações da extensão devem ficar em `docs/` (não dentro de `extension/`).
+3. **Commits atômicos e controle de push:**
+   - Ao final de cada implementação, correção, teste ou documentação, gere **commits atômicos** seguindo **Conventional Commits** em português (`feat`, `fix`, `refactor`, `security`, `test`, `docs`, `ci`, `chore`).
+   - **Nunca** execute `git push` ou reescreva histórico publicado sem solicitação explícita do usuário.

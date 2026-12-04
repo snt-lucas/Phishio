@@ -70,6 +70,7 @@ setup.bat
 setup_pessoal.bat
 deploy_phishio.sh
 docker-compose*.yml
+.iarules
 README.md
 LICENSE
 requirements.txt

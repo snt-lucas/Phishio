@@ -16,6 +16,10 @@ Todas as mudanças notáveis deste projeto são documentadas neste arquivo, segu
   - Criado `.env.example` documentando variáveis e *secrets*, template `extension/config.local.example.js` e gerador `scripts/generate_extension_config.py` para produzir `extension/config.local.js` (ignorado no `.gitignore` e `.dockerignore`), além de `PhishioConfig.getApiKey()` e `PhishioConfig.buildHeaders()` em `extension/config.js` / `extension/background.js`.
 - **Injeção via GitHub Secrets e isolamento de portas (`.github/workflows/pipeline.yml`, `docker-compose.prod.yml`, `docker-compose.dev.yml`):**
   - Portas de API e MongoDB restringidas ao loopback `127.0.0.1` e workflow atualizado para gerar `.env.prod` (`chmod 600`) e `extension/config.local.js` a partir de GitHub Secrets sem expor credenciais no repositório público.
+- **Automação de Releases Seguras (`.github/workflows/release.yml`, `scripts/package_extension.py`):**
+  - Pipeline automatizado por tags SemVer (`v*.*.*`) com detecção automática de *Pre-release*, execução prévia das suítes `pytest`/`node --test`, validação de integridade CRC32 + `manifest.json` + checksum `.sha256` e bloqueio estrito de vazamento de `config.local.js` ou domínios privados.
+- **Diretrizes do projeto para IAs e colaboradores (`.iarules`):**
+  - Formalizadas na raiz do repositório as regras de autoria e propriedade intelectual (*All Rights Reserved*), doc comments, SOLID, complexidade, preferência por stdlib/*open-source*, conformidade LGPD/anti-poisoning para aprendizado contínuo, segurança de infraestrutura, testes e *Atomic/Conventional Commits*.
 
 #### Alterado
 - **Sanitização dos arquivos Markdown (`README.md`, `docs/CICD_E_INFRAESTRUTURA.md`, `docs/EXTENSAO_FRONTEND_UX.md`, `docs/FUNCIONAMENTO_EXTENSAO.md`):**
