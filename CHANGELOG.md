@@ -8,6 +8,10 @@ Todas as mudanças notáveis deste projeto são documentadas neste arquivo, segu
 
 ### 2026-12-04 — Trava de Dependências de Runtime, Alinhamento Docker Python 3.12 e Correção do Workflow de Release
 
+#### Adicionado
+- **Sincronização automática da GitHub Wiki (`scripts/sync_wiki.py`, `tests/test_sync_wiki.py`, `.github/workflows/sync-wiki.yml`):**
+  - Implementado gerador em Python puro (stdlib) para publicar automaticamente os documentos de `docs/` na Wiki do GitHub (`Home.md`, `_Sidebar.md`, `_Footer.md` e páginas individuais), reescrevendo links relativos ao repositório, validando ausência de domínios `.ts.net` reais e cobrindo o fluxo com testes automatizados e workflow dedicado acionado em alterações de `docs/**`.
+
 #### Corrigido
 - **Trava de versões compatíveis no runtime (`requirements.runtime.txt`):** travadas todas as dependências de execução nas versões validadas localmente (incluindo `fastapi==0.165.0`, `starlette==1.10.0` e `opentelemetry-api==1.45.2`), eliminando a quebra de upstream causada por `fastapi==0.165.1` + `opentelemetry-api==1.46.0` (`TypeError` em `fastapi/telemetry/_asgi.py`) no GitHub Actions.
 - **Detecção de pré-release no workflow de release (`.github/workflows/release.yml`):** adicionado delimitador `--` em `grep -Eq -- '-(alpha|beta|rc)\.'` para impedir que o padrão iniciado por hífen seja interpretado como opção de linha de comando pelo GNU `grep`, restaurando a marcação `prerelease=true` em tags `alpha`, `beta` e `rc`.

@@ -191,3 +191,15 @@ O repositório conta com um workflow dedicado em [`.github/workflows/release.yml
    - Gera `phishio-extension-<tag>.zip` (sem alterar arquivos JS/HTML/CSS/PNG) + `phishio-extension-<tag>.zip.sha256`.
    - Valida CRC32 (`testzip()`), integridade do `manifest.json` (presença de todos os ícones e scripts declarados) e garante que **`config.local.js` nunca entre no `.zip` público** (nem `.env*`, backups ou domínios `.ts.net` reais).
    - Publica com permissões mínimas (`contents: read` na validação/empacotamento e `contents: write` apenas na publicação via `gh release create --generate-notes --verify-tag`).
+
+---
+
+## 8. Sincronização Automática com a GitHub Wiki (`.github/workflows/sync-wiki.yml`)
+
+O repositório adota [`docs/`](../docs/) como **fonte única de verdade (*Single Source of Truth*)** para alimentar a **Wiki do GitHub** sem duplicação manual de arquivos:
+
+1. **Disparo automático e manual:** sempre que houver `push` na branch `main` alterando `docs/**`, [`scripts/sync_wiki.py`](../scripts/sync_wiki.py) ou [`.github/workflows/sync-wiki.yml`](../.github/workflows/sync-wiki.yml) (ou via `workflow_dispatch`), o workflow clona `<repo>.wiki.git` usando `GITHUB_TOKEN`.
+2. **Conversão automática de links e geração de navegação:**
+   - Executa [`tests/test_sync_wiki.py`](../tests/test_sync_wiki.py) antes de publicar.
+   - Converte links relativos (`../Dockerfile`, `../runtime/`, referências entre arquivos de `docs/`) para URLs absolutas do repositório ou slugs da Wiki.
+   - Gera `Home.md` (índice agrupado), `_Sidebar.md` (menu lateral fixo) e `_Footer.md` (autoria e licença acadêmica), removendo páginas obsoletas e bloqueando eventuais vazamentos `.ts.net`.
