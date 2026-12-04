@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Lucas Lima (Back-end, Infraestrutura, Bancos de Dados e Cloud)
+# e Pedro Lückeroth (Front-end). Todos os direitos reservados (All Rights Reserved).
+# Uso, cópia, redistribuição ou criação de obras derivadas/comerciais não autorizados.
+
 # Script de inicializacao e configuracao do ambiente Phishio para Linux/WSL.
 set -euo pipefail
 

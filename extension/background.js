@@ -1,3 +1,9 @@
+/*
+ * Copyright (c) 2026 Lucas Lima (Back-end, Infraestrutura, Bancos de Dados e Cloud)
+ * e Pedro Lückeroth (Front-end). Todos os direitos reservados (All Rights Reserved).
+ * Uso, cópia, redistribuição ou criação de obras derivadas/comerciais não autorizados.
+ */
+
 /** Script de background (Service Worker) atuando como API Gateway único para comunicação com a API (FastAPI + MongoDB). */
 if (typeof importScripts === "function") {
   try {

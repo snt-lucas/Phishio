@@ -1,3 +1,9 @@
+/*
+ * Copyright (c) 2026 Lucas Lima (Back-end, Infraestrutura, Bancos de Dados e Cloud)
+ * e Pedro Lückeroth (Front-end). Todos os direitos reservados (All Rights Reserved).
+ * Uso, cópia, redistribuição ou criação de obras derivadas/comerciais não autorizados.
+ */
+
 /** Script de conteúdo responsável por extrair o DOM da página atual apenas se solicitado. */
 /**
  * Inicia a análise da página ao carregar, validando a URL e solicitando autorização do Service Worker.
