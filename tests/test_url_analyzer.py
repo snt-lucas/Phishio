@@ -1,3 +1,7 @@
+# Copyright (c) 2026 Lucas Lima (Back-end, Infraestrutura, Bancos de Dados e Cloud)
+# e Pedro Lückeroth (Front-end). Todos os direitos reservados (All Rights Reserved).
+# Uso, cópia, redistribuição ou criação de obras derivadas/comerciais não autorizados.
+
 """Testes unitários abrangentes para o módulo de análise de sinais de URL (UrlAnalyzer).
 
 Valida casos de borda, robustez a entradas nulas/inválidas, regras individuais de sinais,
